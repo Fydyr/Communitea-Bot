@@ -140,3 +140,47 @@ model NewsRun {
   @@unique([guildId, runDate, slotHour])
   @@index([status, nextAttemptAt])
 }
+
+model ActiveQuiz {
+  id           String       @id @default(cuid())
+  guildId      String?
+  channelId    String
+  messageId    String       @unique
+  question     String
+  options      String[]
+  correctIndex Int
+  explanation  String
+  language     String
+  difficulty   String       @default("moyen")
+  expiresAt    DateTime
+  closed       Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  answers      QuizAnswer[]
+
+  @@index([closed, expiresAt])
+}
+
+model QuizAnswer {
+  id        String     @id @default(cuid())
+  quizId    String
+  userId    String
+  choice    Int
+  correct   Boolean
+  createdAt DateTime   @default(now())
+  quiz      ActiveQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, userId])
+  @@index([quizId])
+}
+
+model QuizChannel {
+  id        String   @id @default(cuid())
+  guildId   String
+  channelId String
+  roleId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, channelId])
+  @@index([guildId])
+}

@@ -40,6 +40,14 @@ describe("LevelService.award", () => {
     expect(last!.level).toBe(1);
     expect(last!.leveledUp).toBe(true);
   });
+
+  it("adapte l'XP attribuée à la difficulté du quiz", async () => {
+    const easy = await LevelService.award("g-diff", "u-easy", "quiz", "m-e", { correct: true, difficulty: "facile" });
+    const hard = await LevelService.award("g-diff", "u-hard", "quiz", "m-h", { correct: true, difficulty: "difficile" });
+
+    expect(easy!.xp).toBe(15);
+    expect(hard!.xp).toBe(40);
+  });
 });
 
 describe("LevelService leaderboards", () => {

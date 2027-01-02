@@ -60,6 +60,23 @@ bot.once("clientReady", async () => {
   );
 
   await LoggerService.info("Planificateur de news activé (toutes les 30 minutes, horaires configurables par serveur)");
+
+  // Cron de clôture des quiz expirés (toutes les minutes).
+  scheduledTasks.push(
+    cron.schedule("* * * * *", async () => {
+      await QuizService.closeExpiredQuizzes();
+    }, { timezone: "UTC", noOverlap: true })
+  );
+
+  // Cron quotidien de purge en base (03:00 UTC).
+  scheduledTasks.push(
+    cron.schedule("0 3 * * *", async () => {
+      await NewsService.purgeOldRecords();
+      await QuizService.purgeOldQuizzes();
+    }, { timezone: "UTC", noOverlap: true })
+  );
+
+  await LoggerService.info("Planificateurs de clôture des quiz et de purge DB activés");
 });
 
 bot.on("interactionCreate", async (interaction) => {

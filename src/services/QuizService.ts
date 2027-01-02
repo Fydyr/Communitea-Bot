@@ -5,37 +5,76 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ComponentType,
-  Message,
+  ButtonInteraction,
 } from "discord.js";
+import { Prisma } from "@prisma/client";
 import { bot } from "../index";
 import { prisma } from "../lib/prisma";
-import { GuildSettingsService, type Language } from "./GuildSettingsService";
+import { DEFAULT_LANGUAGE, GuildSettingsService, type Language, type Theme } from "./GuildSettingsService";
 import { AnecdoteService } from "./AnecdoteService";
 import { GeminiService, type QuizData } from "./GeminiService";
 import { LevelService } from "./LevelService";
 import { LoggerService } from "./LoggerService";
-import { t } from "../i18n";
+import {
+  DEFAULT_QUIZ_DIFFICULTY,
+  computeQuizStats,
+  isQuizDifficulty,
+  type QuizDifficulty,
+} from "./quizUtils";
+import { isUnknownChannelError } from "./channelUtils";
+import { t, type MessageKey } from "../i18n";
 
-const COLLECTOR_MS = 60_000;
-/** Durée du collecteur pour les quiz automatiques (programmés) : 5 minutes. */
-const AUTO_COLLECTOR_MS = 5 * 60_000;
+export const MANUAL_QUIZ_DURATION_MS = 60_000;
+/** Durée de réponse pour les quiz automatiques (programmés) : 5 minutes. */
+export const AUTO_QUIZ_DURATION_MS = 5 * 60_000;
+/** Conservation des quiz clôturés avant purge automatique : 30 jours. */
+export const ACTIVE_QUIZ_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 const OPTION_LETTERS = ["A", "B", "C", "D"];
 
+function normalizeLanguage(value: string): Language {
+  return GuildSettingsService.isValidLanguage(value) ? value : DEFAULT_LANGUAGE;
+}
+
+function normalizeDifficulty(value: string): QuizDifficulty {
+  return isQuizDifficulty(value) ? value : DEFAULT_QUIZ_DIFFICULTY;
+}
+
+export interface RegisterActiveQuizParams {
+  guildId: string | null;
+  channelId: string;
+  messageId: string;
+  quiz: QuizData;
+  lang: Language;
+  difficulty?: QuizDifficulty;
+  durationMs?: number;
+  now?: Date;
+}
+
 export class QuizService {
-  /** Génère un quiz dans une langue donnée (thèmes optionnels). */
-  public static async generate(language: Language, themesContext = "", guildId?: string): Promise<{ quiz: QuizData; lang: Language } | null> {
-    const quiz = await GeminiService.generateQuiz(language, themesContext, guildId);
+  /** Génère un quiz dans une langue donnée (thèmes et difficulté optionnels). */
+  public static async generate(
+    language: Language,
+    themesContext = "",
+    guildId?: string,
+    difficulty: QuizDifficulty = DEFAULT_QUIZ_DIFFICULTY
+  ): Promise<{ quiz: QuizData; lang: Language; difficulty: QuizDifficulty } | null> {
+    const quiz = await GeminiService.generateQuiz(language, themesContext, guildId, difficulty);
     if (!quiz) {
       return null;
     }
-    return { quiz, lang: language };
+    return { quiz, lang: language, difficulty };
   }
 
-  /** Génère un quiz pour un serveur (langue + thèmes + mémoire pris en compte). */
-  public static async generateForGuild(guildId: string): Promise<{ quiz: QuizData; lang: Language } | null> {
+  /** Génère un quiz pour un serveur (langue + thèmes + mémoire + difficulté). */
+  public static async generateForGuild(
+    guildId: string,
+    options: { theme?: Theme; difficulty?: QuizDifficulty } = {}
+  ): Promise<{ quiz: QuizData; lang: Language; difficulty: QuizDifficulty } | null> {
     const settings = await GuildSettingsService.get(guildId);
-    return this.generate(settings.language, AnecdoteService.buildThemesContext(settings.themes), guildId);
+    const themes = options.theme ? [options.theme] : settings.themes;
+    const difficulty = options.difficulty ?? DEFAULT_QUIZ_DIFFICULTY;
+    return this.generate(settings.language, AnecdoteService.buildThemesContext(themes), guildId, difficulty);
   }
 
   /**
@@ -51,19 +90,24 @@ export class QuizService {
   }
 
   /** Embed + boutons (actifs) pour un quiz. */
-  public static buildMessage(quiz: QuizData, lang: Language, collectorMs: number = COLLECTOR_MS): {
+  public static buildMessage(
+    quiz: QuizData,
+    lang: Language,
+    durationMs: number = MANUAL_QUIZ_DURATION_MS,
+    difficulty: QuizDifficulty = DEFAULT_QUIZ_DIFFICULTY
+  ): {
     embeds: EmbedBuilder[];
     components: ActionRowBuilder<ButtonBuilder>[];
   } {
-    // Les réponses sont listées dans l'embed (A/B/C/D) ; les boutons ne portent
-    // que la lettre, pour éviter la troncature des libellés (max ~80 caractères).
     const optionsText = quiz.options
       .map((option, index) => `**${OPTION_LETTERS[index]}.** ${option}`)
       .join("\n");
 
-    const minutes = Math.round(collectorMs / 60_000);
+    const minutes = Math.round(durationMs / 60_000);
+    const difficultyLabel = t(lang, `quiz.difficulty.${difficulty}` as MessageKey);
+
     const embed = new EmbedBuilder()
-      .setTitle(t(lang, "quiz.title"))
+      .setTitle(`${t(lang, "quiz.title")} · ${difficultyLabel}`)
       .setColor(0x5865F2)
       .setDescription(`${quiz.question}\n\n${optionsText}`)
       .setFooter({ text: t(lang, "quiz.footer", { minutes }) })
@@ -82,7 +126,7 @@ export class QuizService {
   }
 
   /** Boutons désactivés, la bonne réponse mise en vert (fin de quiz). */
-  private static disabledComponents(quiz: QuizData): ActionRowBuilder<ButtonBuilder>[] {
+  private static disabledComponents(quiz: { options: string[]; correctIndex: number }): ActionRowBuilder<ButtonBuilder>[] {
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       quiz.options.map((_option, index) =>
         new ButtonBuilder()
@@ -96,80 +140,234 @@ export class QuizService {
   }
 
   /**
-   * Attache un collector de boutons : feedback éphémère par utilisateur, puis
-   * révélation de la bonne réponse à la fin.
+   * Persiste un quiz actif en base afin que les réponses et l'expiration
+   * survivent aux redémarrages du bot.
    */
-  public static attachCollector(message: Message, quiz: QuizData, lang: Language, collectorMs: number = COLLECTOR_MS): void {
-    const collector = message.createMessageComponentCollector({
-      componentType: ComponentType.Button,
-      time: collectorMs,
-    });
+  public static async registerActiveQuiz(params: RegisterActiveQuizParams): Promise<void> {
+    const durationMs = params.durationMs ?? MANUAL_QUIZ_DURATION_MS;
+    const now = params.now ?? new Date();
+    const expiresAt = new Date(now.getTime() + durationMs);
 
-    collector.on("collect", async (interaction) => {
-      try {
-        const index = parseInt(interaction.customId.split("_")[1] ?? "-1", 10);
-        const answer = quiz.options[quiz.correctIndex];
-        const correct = index === quiz.correctIndex;
-
-        if (correct) {
-          await interaction.reply({ content: t(lang, "quiz.correct", { explanation: quiz.explanation }), flags: 64 });
-        } else {
-          await interaction.reply({ content: t(lang, "quiz.incorrect", { answer, explanation: quiz.explanation }), flags: 64 });
-        }
-
-        if (message.guildId) {
-          const award = await LevelService.award(message.guildId, interaction.user.id, "quiz", message.id, { correct });
-          if (award?.leveledUp && message.channel.isTextBased() && !message.channel.isDMBased()) {
-            await (message.channel as TextChannel).send(t(lang, "level.up", { user: interaction.user.id, level: award.level }));
-          }
-        }
-      } catch (error) {
-        await LoggerService.error(`Erreur lors d'une réponse au quiz: ${error}`);
-      }
-    });
-
-    collector.on("end", async () => {
-      try {
-        const base = message.embeds[0]
-          ? EmbedBuilder.from(message.embeds[0])
-          : new EmbedBuilder().setTitle(t(lang, "quiz.title"));
-        const reveal = `${t(lang, "quiz.reveal", { answer: quiz.options[quiz.correctIndex] })}\n${quiz.explanation}`;
-        base.addFields({ name: "​", value: reveal.slice(0, 1024) });
-        await message.edit({ embeds: [base], components: this.disabledComponents(quiz) });
-      } catch {
-        // message supprimé ou non éditable : on ignore
-      }
+    await prisma.activeQuiz.create({
+      data: {
+        guildId: params.guildId,
+        channelId: params.channelId,
+        messageId: params.messageId,
+        question: params.quiz.question,
+        options: params.quiz.options,
+        correctIndex: params.quiz.correctIndex,
+        explanation: params.quiz.explanation,
+        language: params.lang,
+        difficulty: params.difficulty ?? DEFAULT_QUIZ_DIFFICULTY,
+        expiresAt,
+      },
     });
   }
 
-  /** Envoie un quiz dans un salon donné et attache le collector. */
-  public static async sendToChannel(channel: TextChannel | NewsChannel, guildId: string): Promise<boolean> {
+  /**
+   * Traite un clic sur un bouton de quiz (`quiz_0` .. `quiz_3`), bloque les
+   * réponses multiples via la contrainte unique `(quizId, userId)` et attribue
+   * l'XP adaptée à la difficulté.
+   */
+  public static async handleAnswer(interaction: ButtonInteraction): Promise<void> {
+    try {
+      const choice = parseInt(interaction.customId.split("_")[1] ?? "-1", 10);
+      if (Number.isNaN(choice) || choice < 0 || choice > 3) {
+        await interaction.deferUpdate();
+        return;
+      }
+
+      const active = await prisma.activeQuiz.findUnique({
+        where: { messageId: interaction.message.id },
+      });
+
+      const fallbackLang = interaction.guildId
+        ? await GuildSettingsService.getLanguage(interaction.guildId)
+        : DEFAULT_LANGUAGE;
+      const lang = active ? normalizeLanguage(active.language) : fallbackLang;
+
+      if (!active || active.closed || active.expiresAt.getTime() <= Date.now()) {
+        await interaction.reply({ content: t(lang, "quiz.expired"), flags: 64 });
+        return;
+      }
+
+      const correct = choice === active.correctIndex;
+
+      try {
+        await prisma.quizAnswer.create({
+          data: {
+            quizId: active.id,
+            userId: interaction.user.id,
+            choice,
+            correct,
+          },
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+          await interaction.reply({ content: t(lang, "quiz.alreadyAnswered"), flags: 64 });
+          return;
+        }
+        throw error;
+      }
+
+      const answer = active.options[active.correctIndex] ?? "";
+      if (correct) {
+        await interaction.reply({
+          content: t(lang, "quiz.correct", { explanation: active.explanation }),
+          flags: 64,
+        });
+      } else {
+        await interaction.reply({
+          content: t(lang, "quiz.incorrect", { answer, explanation: active.explanation }),
+          flags: 64,
+        });
+      }
+
+      const guildId = interaction.guildId ?? active.guildId;
+      if (guildId) {
+        const difficulty = normalizeDifficulty(active.difficulty);
+        const award = await LevelService.award(guildId, interaction.user.id, "quiz", active.messageId, {
+          correct,
+          difficulty,
+        });
+        if (
+          award?.leveledUp &&
+          interaction.channel &&
+          typeof (interaction.channel as { send?: unknown }).send === "function" &&
+          !interaction.channel.isDMBased()
+        ) {
+          await (interaction.channel as TextChannel | NewsChannel).send(
+            t(lang, "level.up", { user: interaction.user.id, level: award.level })
+          );
+        }
+      }
+    } catch (error) {
+      await LoggerService.error(`Erreur lors d'une réponse au quiz: ${error}`);
+    }
+  }
+
+  /**
+   * Clôture les quiz expirés : révèle la bonne réponse, affiche les
+   * statistiques de participation et désactive les boutons. Appelé par le cron.
+   */
+  public static async closeExpiredQuizzes(now: Date = new Date()): Promise<number> {
+    const expired = await prisma.activeQuiz.findMany({
+      where: { closed: false, expiresAt: { lte: now } },
+      include: { answers: true },
+      orderBy: { expiresAt: "asc" },
+      take: 50,
+    });
+
+    let closedCount = 0;
+
+    for (const quiz of expired) {
+      const claimed = await prisma.activeQuiz.updateMany({
+        where: { id: quiz.id, closed: false },
+        data: { closed: true },
+      });
+
+      if (claimed.count === 0) {
+        continue;
+      }
+
+      closedCount += 1;
+
+      const lang = normalizeLanguage(quiz.language);
+      const stats = computeQuizStats(quiz.answers);
+      const answer = quiz.options[quiz.correctIndex] ?? "";
+      const revealText = `${t(lang, "quiz.reveal", { answer })}\n${quiz.explanation}`;
+      const statsText =
+        stats.total === 0
+          ? t(lang, "quiz.statsEmpty")
+          : t(lang, "quiz.stats", {
+              participants: stats.total,
+              correct: stats.correctCount,
+              rate: stats.successRate,
+            });
+
+      try {
+        const channel = await bot.channels.fetch(quiz.channelId);
+        if (!channel || !("messages" in channel)) {
+          continue;
+        }
+
+        const message = await (channel as TextChannel | NewsChannel).messages.fetch(quiz.messageId);
+        const base = message.embeds?.[0]
+          ? EmbedBuilder.from(message.embeds[0])
+          : new EmbedBuilder().setTitle(t(lang, "quiz.title"));
+        base.addFields({ name: "\u200b", value: `${revealText}\n\n${statsText}`.slice(0, 1024) });
+
+        await message.edit({ embeds: [base], components: this.disabledComponents(quiz) });
+      } catch (error) {
+        await LoggerService.warning(`Impossible d'éditer le quiz expiré ${quiz.messageId}: ${error}`);
+      }
+    }
+
+    return closedCount;
+  }
+
+  /** Purge les quiz clôturés depuis plus de 30 jours (cascade sur QuizAnswer). */
+  public static async purgeOldQuizzes(now: Date = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - ACTIVE_QUIZ_RETENTION_MS);
+    const result = await prisma.activeQuiz.deleteMany({
+      where: { closed: true, expiresAt: { lt: cutoff } },
+    });
+
+    if (result.count > 0) {
+      await LoggerService.info(`Purge quiz : ${result.count} quiz expiré(s) supprimé(s)`);
+    }
+
+    return result.count;
+  }
+
+  /** Envoie un quiz dans un salon donné et l'enregistre en base. */
+  public static async sendToChannel(
+    channel: TextChannel | NewsChannel,
+    guildId: string,
+    roleId?: string | null
+  ): Promise<boolean> {
     const generated = await this.generateForGuild(guildId);
     if (!generated) {
       return false;
     }
 
-    // Quiz automatique : footer + collecteur de 5 minutes et mémorisation par serveur.
-    const { embeds, components } = this.buildMessage(generated.quiz, generated.lang, AUTO_COLLECTOR_MS);
-    const message = await channel.send({ embeds, components });
-    this.attachCollector(message, generated.quiz, generated.lang, AUTO_COLLECTOR_MS);
+    const { embeds, components } = this.buildMessage(
+      generated.quiz,
+      generated.lang,
+      AUTO_QUIZ_DURATION_MS,
+      generated.difficulty
+    );
+    const content = roleId ? `<@&${roleId}>` : undefined;
+    const message = await channel.send({ content, embeds, components });
+
+    await this.registerActiveQuiz({
+      guildId,
+      channelId: message.channelId ?? channel.id,
+      messageId: message.id,
+      quiz: generated.quiz,
+      lang: generated.lang,
+      difficulty: generated.difficulty,
+      durationMs: AUTO_QUIZ_DURATION_MS,
+    });
     await this.saveSentQuiz(guildId, generated.quiz.question);
     return true;
   }
 
   /**
-   * Évalue les quiz programmés : pour chaque serveur dont une heure de quiz
-   * correspond à l'heure courante (dans son fuseau), envoie un quiz dans chacun
-   * de ses salons d'anecdotes. Appelé par le cron horaire.
+   * Évalue les quiz programmés : utilise en priorité les salons dédiés
+   * (`QuizChannel`), avec fallback sur `AnecdoteChannel` si aucun salon dédié
+   * n'est configuré. Supprime automatiquement les salons supprimés (`10003`).
    */
   public static async sendScheduledQuizzes(): Promise<void> {
     try {
-      const guilds = await prisma.anecdoteChannel.findMany({
-        distinct: ["guildId"],
-        select: { guildId: true },
-      });
+      const [quizGuilds, anecdoteGuilds] = await Promise.all([
+        prisma.quizChannel.findMany({ distinct: ["guildId"], select: { guildId: true } }),
+        prisma.anecdoteChannel.findMany({ distinct: ["guildId"], select: { guildId: true } }),
+      ]);
 
-      for (const { guildId } of guilds) {
+      const guildIds = [...new Set([...quizGuilds.map((g) => g.guildId), ...anecdoteGuilds.map((g) => g.guildId)])];
+
+      for (const guildId of guildIds) {
         try {
           const settings = await GuildSettingsService.get(guildId);
           if (settings.quizHours.length === 0) {
@@ -181,15 +379,35 @@ export class QuizService {
             continue;
           }
 
-          const channels = await prisma.anecdoteChannel.findMany({ where: { guildId } });
+          const dedicatedChannels = await prisma.quizChannel.findMany({ where: { guildId } });
+          const useDedicated = dedicatedChannels.length > 0;
+          const channels = useDedicated
+            ? dedicatedChannels
+            : await prisma.anecdoteChannel.findMany({ where: { guildId } });
+
           for (const channelConfig of channels) {
             try {
               const channel = await bot.channels.fetch(channelConfig.channelId);
-              if (channel instanceof TextChannel || channel instanceof NewsChannel) {
-                await this.sendToChannel(channel, guildId);
+              if (channel && typeof (channel as { send?: unknown }).send === "function") {
+                await this.sendToChannel(channel as TextChannel | NewsChannel, guildId, channelConfig.roleId);
               }
             } catch (error) {
-              await LoggerService.error(`Erreur envoi quiz au salon ${channelConfig.channelId}: ${error}`);
+              if (isUnknownChannelError(error)) {
+                if (useDedicated) {
+                  await prisma.quizChannel.deleteMany({
+                    where: { guildId, channelId: channelConfig.channelId },
+                  });
+                } else {
+                  await prisma.anecdoteChannel.deleteMany({
+                    where: { guildId, channelId: channelConfig.channelId },
+                  });
+                }
+                await LoggerService.warning(
+                  `Salon quiz supprimé (10003) nettoyé : ${channelConfig.channelId} (${guildId})`
+                );
+              } else {
+                await LoggerService.error(`Erreur envoi quiz au salon ${channelConfig.channelId}: ${error}`);
+              }
             }
           }
           await LoggerService.success(`Quiz programmé envoyé au serveur ${guildId} (${currentHour}h)`);

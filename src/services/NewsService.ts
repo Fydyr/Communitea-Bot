@@ -6,9 +6,14 @@ import { GuildSettingsService } from "./GuildSettingsService";
 import { NewsSourceService } from "./NewsSourceService";
 import { buildNewsEmbed, formatNewsDate } from "./newsEmbed";
 import { isDue, localDateInTimezone, localHourInTimezone, nextRunState, MAX_ATTEMPTS } from "./newsSchedule";
+import { isUnknownChannelError } from "./channelUtils";
 
-/** Fenêtre d'anti-doublon : une URL publiée reste bloquée pendant 7 jours. */
-const DEDUPE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+/** Fenêtre d'anti-doublon et de rétention de `SentNews` : 7 jours. */
+export const SENT_NEWS_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const DEDUPE_WINDOW_MS = SENT_NEWS_RETENTION_MS;
+
+/** Conservation des `NewsRun` terminés (`sent` / `failed`) avant purge : 30 jours. */
+export const NEWS_RUN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Au-delà de ce délai, un créneau resté en "sending" est considéré comme
@@ -103,7 +108,16 @@ export class NewsService {
 
         delivered.push(channelConfig.channelId);
       } catch (error) {
-        await LoggerService.error(`Erreur d'envoi des news au salon ${channelConfig.channelId}: ${error}`);
+        if (isUnknownChannelError(error)) {
+          await prisma.newsChannel.deleteMany({
+            where: { guildId, channelId: channelConfig.channelId },
+          });
+          await LoggerService.warning(
+            `Salon de news supprimé (10003) nettoyé : ${channelConfig.channelId} (${guildId})`
+          );
+        } else {
+          await LoggerService.error(`Erreur d'envoi des news au salon ${channelConfig.channelId}: ${error}`);
+        }
       }
     }
 
@@ -382,6 +396,38 @@ export class NewsService {
         await LoggerService.error(`Erreur lors de l'envoi des news pour ${run.guildId}: ${error}`);
       }
     }
+  }
+
+  /**
+   * Purge les anciennes entrées `SentNews` (> 7 jours) et les `NewsRun`
+   * terminés (`sent` / `failed`) anciens (> 30 jours).
+   */
+  public static async purgeOldRecords(
+    now: Date = new Date()
+  ): Promise<{ deletedSentNews: number; deletedNewsRuns: number }> {
+    const sentNewsCutoff = new Date(now.getTime() - SENT_NEWS_RETENTION_MS);
+    const newsRunCutoff = new Date(now.getTime() - NEWS_RUN_RETENTION_MS);
+
+    const [sentNewsResult, newsRunResult] = await Promise.all([
+      prisma.sentNews.deleteMany({ where: { sentAt: { lt: sentNewsCutoff } } }),
+      prisma.newsRun.deleteMany({
+        where: {
+          status: { in: ["sent", "failed"] },
+          updatedAt: { lt: newsRunCutoff },
+        },
+      }),
+    ]);
+
+    if (sentNewsResult.count > 0 || newsRunResult.count > 0) {
+      await LoggerService.info(
+        `Purge news : ${sentNewsResult.count} SentNews et ${newsRunResult.count} NewsRun supprimé(s)`
+      );
+    }
+
+    return {
+      deletedSentNews: sentNewsResult.count,
+      deletedNewsRuns: newsRunResult.count,
+    };
   }
 
   /**

@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { shuffleQuizOptions } from "../../src/services/quizUtils";
+import {
+  shuffleQuizOptions,
+  isQuizDifficulty,
+  computeQuizStats,
+} from "../../src/services/quizUtils";
 
 describe("shuffleQuizOptions", () => {
   it("garde le texte de la bonne réponse à correctIndex", () => {
@@ -20,5 +24,32 @@ describe("shuffleQuizOptions", () => {
       positions.add(result.correctIndex);
     }
     expect(positions.size).toBeGreaterThan(1);
+  });
+});
+
+describe("isQuizDifficulty", () => {
+  it("accepte facile, moyen et difficile", () => {
+    expect(isQuizDifficulty("facile")).toBe(true);
+    expect(isQuizDifficulty("moyen")).toBe(true);
+    expect(isQuizDifficulty("difficile")).toBe(true);
+  });
+
+  it("refuse les valeurs inconnues", () => {
+    expect(isQuizDifficulty("extreme")).toBe(false);
+    expect(isQuizDifficulty("")).toBe(false);
+  });
+});
+
+describe("computeQuizStats", () => {
+  it("renvoie des zéros quand il n'y a aucune réponse", () => {
+    expect(computeQuizStats([])).toEqual({ total: 0, correctCount: 0, successRate: 0 });
+  });
+
+  it("calcule et arrondit le taux de réussite", () => {
+    expect(computeQuizStats([{ correct: true }, { correct: false }, { correct: true }])).toEqual({
+      total: 3,
+      correctCount: 2,
+      successRate: 67,
+    });
   });
 });

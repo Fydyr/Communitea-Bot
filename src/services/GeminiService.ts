@@ -5,7 +5,7 @@ import { prisma } from "../lib/prisma";
 import { config } from "../config";
 import { DEFAULT_LANGUAGE, type Language } from "./GuildSettingsService";
 import { repairJson } from "./jsonRepair";
-import { shuffleQuizOptions } from "./quizUtils";
+import { shuffleQuizOptions, DEFAULT_QUIZ_DIFFICULTY, type QuizDifficulty } from "./quizUtils";
 import { MIN_ITEMS, MAX_ITEMS, type NewsItem } from "./newsTypes";
 
 export const MAX_PROMPT_HISTORY = 150;
@@ -303,12 +303,23 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
   /**
    * Génère une question de quiz à choix multiple sur l'informatique/la tech.
    */
-  public static async generateQuiz(language: Language = DEFAULT_LANGUAGE, themesContext = "", guildId?: string): Promise<QuizData | null> {
+  public static async generateQuiz(
+    language: Language = DEFAULT_LANGUAGE,
+    themesContext = "",
+    guildId?: string,
+    difficulty: QuizDifficulty = DEFAULT_QUIZ_DIFFICULTY
+  ): Promise<QuizData | null> {
     this.initialize();
     if (!this.genAI) {
       await LoggerService.warning("GEMINI_API_KEY non configurée");
       return null;
     }
+
+    const difficultyInstructions: Record<QuizDifficulty, string> = {
+      facile: "Difficulté : FACILE — question accessible sur un concept ou fait tech connu.",
+      moyen: "Difficulté : MOYEN — bonne culture informatique, évite les questions trop évidentes.",
+      difficile: "Difficulté : DIFFICILE — question pointue et exigeante destinée à des passionnés ou professionnels.",
+    };
 
     const sentQuestions = guildId ? await this.getSentQuizQuestions(guildId) : [];
     const questionsContext = sentQuestions.length > 0
@@ -319,7 +330,7 @@ Réponds UNIQUEMENT avec le JSON, sans texte avant ou après.`;
 
 Critères :
 - La question doit avoir exactement 4 réponses possibles, dont une seule correcte
-- Évite les questions trop évidentes
+- ${difficultyInstructions[difficulty] ?? difficultyInstructions[DEFAULT_QUIZ_DIFFICULTY]}
 - L'explication justifie brièvement la bonne réponse
 ${themesContext}${questionsContext}
 

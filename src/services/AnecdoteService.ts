@@ -6,6 +6,7 @@ import { GeminiService } from "./GeminiService";
 import { prisma } from "../lib/prisma";
 import { GuildSettingsService, type Language, type Theme } from "./GuildSettingsService";
 import { TECH_TOPICS_BY_LANG } from "./techTopics";
+import { isUnknownChannelError } from "./channelUtils";
 import { t, themeLabel } from "../i18n";
 
 interface Anecdote {
@@ -140,7 +141,16 @@ export class AnecdoteService {
                 await channel.send({ embeds: [embed] });
               }
             } catch (error) {
-              await LoggerService.error(`Erreur récap au salon ${channelConfig.channelId}: ${error}`);
+              if (isUnknownChannelError(error)) {
+                await prisma.anecdoteChannel.deleteMany({
+                  where: { guildId, channelId: channelConfig.channelId },
+                });
+                await LoggerService.warning(
+                  `Salon d'anecdotes supprimé (10003) nettoyé : ${channelConfig.channelId} (${guildId})`
+                );
+              } else {
+                await LoggerService.error(`Erreur récap au salon ${channelConfig.channelId}: ${error}`);
+              }
             }
           }
           await LoggerService.success(`Récap hebdo envoyé au serveur ${guildId}`);
@@ -178,6 +188,8 @@ export class AnecdoteService {
       await this.saveAnecdoteTitle(anecdote.title, guildId);
       const embed = this.createAnecdoteEmbed(anecdote);
 
+      const delivered: string[] = [];
+
       await Promise.allSettled(anecdoteChannels.map(async (channelConfig) => {
         try {
           const channel = await bot.channels.fetch(channelConfig.channelId);
@@ -187,20 +199,30 @@ export class AnecdoteService {
             return;
           }
 
-          if (!(channel instanceof TextChannel) && !(channel instanceof NewsChannel)) {
+          if (typeof (channel as { send?: unknown }).send !== "function") {
             return;
           }
 
           const content = channelConfig.roleId ? `<@&${channelConfig.roleId}>` : undefined;
-          const sent = await channel.send({ content, embeds: [embed], components: this.voteComponents() });
+          const sent = await (channel as TextChannel | NewsChannel).send({ content, embeds: [embed], components: this.voteComponents() });
           await this.trackSentMessage(sent, guildId, anecdote.title, settings.language);
-          await LoggerService.success(`Anecdote envoyée à #${channel.name}`);
+          delivered.push(channelConfig.channelId);
+          await LoggerService.success(`Anecdote envoyée à #${(channel as TextChannel).name ?? channelConfig.channelId}`);
         } catch (error) {
-          await LoggerService.error(`Erreur lors de l'envoi au channel ${channelConfig.channelId}: ${error}`);
+          if (isUnknownChannelError(error)) {
+            await prisma.anecdoteChannel.deleteMany({
+              where: { guildId, channelId: channelConfig.channelId },
+            });
+            await LoggerService.warning(
+              `Salon d'anecdotes supprimé (10003) nettoyé : ${channelConfig.channelId} (${guildId})`
+            );
+          } else {
+            await LoggerService.error(`Erreur lors de l'envoi au channel ${channelConfig.channelId}: ${error}`);
+          }
         }
       }));
 
-      return anecdoteChannels.map((c) => c.channelId);
+      return delivered;
     } catch (error) {
       await LoggerService.error(`Erreur lors de l'envoi des anecdotes au serveur ${guildId}: ${error}`);
       return [];

@@ -37,3 +37,14 @@ describe("LevelService.levelForXp", () => {
     }
   });
 });
+
+describe("LevelService.quizXpAmount", () => {
+  it("adapte l'XP à la difficulté et à la justesse de la réponse", () => {
+    expect(LevelService.quizXpAmount(false, "facile")).toBe(5);
+    expect(LevelService.quizXpAmount(true, "facile")).toBe(15);
+    expect(LevelService.quizXpAmount(false, "moyen")).toBe(10);
+    expect(LevelService.quizXpAmount(true, "moyen")).toBe(25);
+    expect(LevelService.quizXpAmount(false, "difficile")).toBe(15);
+    expect(LevelService.quizXpAmount(true, "difficile")).toBe(40);
+  });
+});

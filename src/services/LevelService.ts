@@ -1,9 +1,16 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { DEFAULT_QUIZ_DIFFICULTY, type QuizDifficulty } from "./quizUtils";
 
 export const XP_VOTE = 5;
 export const XP_QUIZ = 10;
 export const XP_QUIZ_CORRECT_BONUS = 15;
+
+export const QUIZ_XP_BY_DIFFICULTY: Record<QuizDifficulty, { base: number; correctBonus: number }> = {
+  facile: { base: 5, correctBonus: 10 },
+  moyen: { base: XP_QUIZ, correctBonus: XP_QUIZ_CORRECT_BONUS },
+  difficile: { base: 15, correctBonus: 25 },
+};
 
 export type XpSource = "vote" | "quiz";
 
@@ -32,6 +39,12 @@ export class LevelService {
     return 100 * level * level;
   }
 
+  /** Calcule l'XP attribuée pour une réponse au quiz selon la difficulté. */
+  static quizXpAmount(correct: boolean, difficulty: QuizDifficulty = DEFAULT_QUIZ_DIFFICULTY): number {
+    const tier = QUIZ_XP_BY_DIFFICULTY[difficulty] ?? QUIZ_XP_BY_DIFFICULTY[DEFAULT_QUIZ_DIFFICULTY];
+    return tier.base + (correct ? tier.correctBonus : 0);
+  }
+
   /**
    * Attribue de l'XP une seule fois par (utilisateur, source, refId).
    * Renvoie null si l'XP a déjà été attribuée pour cette référence.
@@ -41,10 +54,12 @@ export class LevelService {
     userId: string,
     source: XpSource,
     refId: string,
-    options: { correct?: boolean } = {}
+    options: { correct?: boolean; difficulty?: QuizDifficulty } = {}
   ): Promise<AwardResult | null> {
     const amount =
-      source === "quiz" ? XP_QUIZ + (options.correct ? XP_QUIZ_CORRECT_BONUS : 0) : XP_VOTE;
+      source === "quiz"
+        ? this.quizXpAmount(Boolean(options.correct), options.difficulty ?? DEFAULT_QUIZ_DIFFICULTY)
+        : XP_VOTE;
 
     try {
       await prisma.xpEvent.create({ data: { guildId, userId, source, refId, amount } });

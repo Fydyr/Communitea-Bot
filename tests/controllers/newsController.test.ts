@@ -162,4 +162,20 @@ describe("NewsController", () => {
     // Aucun sourcing n'est lancé pour rien.
     expect(sendDigestToGuild).not.toHaveBeenCalled();
   });
+
+  it("setup : refuse un salon sans les permissions SendMessages / EmbedLinks", async () => {
+    const restrictedChannel = {
+      id: "c-no-perm",
+      name: "locked",
+      guild: { members: { me: { id: "bot-1" } } },
+      permissionsFor: () => ({ has: () => false }),
+    } as any;
+    const { interaction, editReply } = createMockInteraction({ guildId: "g1" });
+
+    await controller.setupNews(restrictedChannel, null, interaction);
+
+    expect(newsChannel.create).not.toHaveBeenCalled();
+    expect(newsChannel.update).not.toHaveBeenCalled();
+    expect(String(editReply.mock.calls[0][0])).toContain("SendMessages, EmbedLinks");
+  });
 });

@@ -12,6 +12,7 @@ import {
 import { NewsService } from "../services/NewsService";
 import { LoggerService } from "../services/LoggerService";
 import { GuildSettingsService, DEFAULT_LANGUAGE, type Language } from "../services/GuildSettingsService";
+import { getMissingChannelPermissions } from "../services/channelUtils";
 import { t } from "../i18n";
 import { prisma } from "../lib/prisma";
 
@@ -57,6 +58,14 @@ export class NewsController {
     try {
       if (!interaction.guildId) {
         await interaction.editReply(t(lang, "common.notInGuild"));
+        return;
+      }
+
+      const missing = getMissingChannelPermissions(channel, interaction.guild?.members?.me);
+      if (missing.length > 0) {
+        await interaction.editReply(
+          t(lang, "channel.missingPermissions", { channel: channel.id, permissions: missing.join(", ") })
+        );
         return;
       }
 
