@@ -47,6 +47,15 @@ export const fr = {
 
   "translate.title": "🌍 Traduction en {language}",
   "translate.footer": "Traduit automatiquement",
+  "translate.empty": "⚠️ Ce message ne contient aucun texte traduisible.",
+  "translate.failed": "❌ Impossible de traduire ce message pour le moment.",
+
+  "translation.enabled": "✅ Traduction automatique par réaction drapeau activée sur ce serveur.",
+  "translation.disabled": "✅ Traduction automatique par réaction drapeau désactivée sur ce serveur.",
+
+  "schedule.translation": "🌍 Traduction auto",
+  "schedule.enabled": "Activée",
+  "schedule.disabled": "Désactivée",
 
   "about.failed": "❌ Impossible de générer une anecdote sur ce sujet. Réessaie plus tard.",
 

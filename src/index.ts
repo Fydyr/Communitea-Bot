@@ -10,6 +10,10 @@ import { QuizService } from "./services/QuizService";
 import { NewsService } from "./services/NewsService";
 import { LoggerService } from "./services/LoggerService";
 import { registerReactionListeners } from "./listeners/reactions";
+import { prisma } from "./lib/prisma";
+
+const scheduledTasks: ReturnType<typeof cron.schedule>[] = [];
+let shuttingDown = false;
 
 export const bot = new Client({
   intents: [
@@ -27,18 +31,19 @@ export const bot = new Client({
 registerReactionListeners(bot);
 
 bot.once("clientReady", async () => {
-  await bot.clearApplicationCommands();
   await bot.initApplicationCommands();
   await LoggerService.success(`Bot ${bot.user?.tag} démarré et prêt !`);
 
   // Un seul cron horaire : à chaque heure pleine, on évalue pour chaque
   // serveur si l'heure courante (dans son fuseau) fait partie de ses heures
   // d'envoi configurées. Les horaires/fuseaux sont définis par serveur.
-  cron.schedule("0 * * * *", async () => {
-    await AnecdoteService.sendScheduledAnecdotes();
-    await QuizService.sendScheduledQuizzes();
-    await AnecdoteService.sendWeeklyRecaps();
-  }, { timezone: "UTC" });
+  scheduledTasks.push(
+    cron.schedule("0 * * * *", async () => {
+      await AnecdoteService.sendScheduledAnecdotes();
+      await QuizService.sendScheduledQuizzes();
+      await AnecdoteService.sendWeeklyRecaps();
+    }, { timezone: "UTC" })
+  );
 
   await LoggerService.info("📅 Planificateur d'anecdotes et de quiz activé (horaires et fuseaux configurables par serveur)");
 
@@ -48,9 +53,11 @@ bot.once("clientReady", async () => {
   // nombre de serveurs grandit, les envois étant séquentiels), node-cron
   // n'en démarre pas un second par-dessus — deux ticks concurrents sur le
   // même créneau "pending" l'enverraient tous les deux.
-  cron.schedule("*/30 * * * *", async () => {
-    await NewsService.tick();
-  }, { timezone: "UTC", noOverlap: true });
+  scheduledTasks.push(
+    cron.schedule("*/30 * * * *", async () => {
+      await NewsService.tick();
+    }, { timezone: "UTC", noOverlap: true })
+  );
 
   await LoggerService.info("Planificateur de news activé (toutes les 30 minutes, horaires configurables par serveur)");
 });
@@ -109,15 +116,41 @@ process.on("unhandledRejection", async (reason: any) => {
   await LoggerService.error(`⚠️ Promesse rejetée non gérée: ${reason}`);
 });
 
-// Gestion de l'arrêt propre du bot
-process.on("SIGINT", async () => {
-  await LoggerService.warning("🛑 Arrêt du bot demandé (SIGINT)");
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+
+  await LoggerService.warning(`🛑 Arrêt du bot demandé (${signal})`);
+
+  for (const task of scheduledTasks) {
+    task.stop();
+  }
+  scheduledTasks.length = 0;
+
+  try {
+    bot.destroy();
+  } catch (error) {
+    await LoggerService.error(`Erreur lors de la fermeture du client Discord: ${error}`);
+  }
+
+  try {
+    await prisma.$disconnect();
+  } catch (error) {
+    await LoggerService.error(`Erreur lors de la déconnexion Prisma: ${error}`);
+  }
+
   process.exit(0);
+}
+
+// Gestion de l'arrêt propre du bot
+process.on("SIGINT", () => {
+  void shutdown("SIGINT");
 });
 
-process.on("SIGTERM", async () => {
-  await LoggerService.warning("🛑 Arrêt du bot demandé (SIGTERM)");
-  process.exit(0);
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
 });
 
 // Ne démarre le bot que lorsque ce fichier est exécuté directement

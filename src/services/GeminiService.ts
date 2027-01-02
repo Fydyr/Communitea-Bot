@@ -8,6 +8,8 @@ import { repairJson } from "./jsonRepair";
 import { shuffleQuizOptions } from "./quizUtils";
 import { MIN_ITEMS, MAX_ITEMS, type NewsItem } from "./newsTypes";
 
+export const MAX_PROMPT_HISTORY = 150;
+
 export interface QuizData {
   question: string;
   options: string[];
@@ -39,7 +41,6 @@ export class GeminiService {
     "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
     "gemini-2.0-flash-lite",
-    "gemini-1.5-flash",
   ];
 
   /**
@@ -77,25 +78,27 @@ export class GeminiService {
   }
 
   /**
-   * Récupère tous les titres des anecdotes déjà envoyées pour un serveur spécifique
+   * Récupère les titres les plus récents des anecdotes déjà envoyées pour un serveur spécifique
    */
   private static async getSentAnecdoteTitles(guildId: string): Promise<string[]> {
     const sentAnecdotes = await prisma.sentAnecdote.findMany({
       where: { guildId },
       select: { title: true },
       orderBy: { sentAt: "desc" },
+      take: MAX_PROMPT_HISTORY,
     });
     return sentAnecdotes.map((a) => a.title);
   }
 
   /**
-   * Récupère toutes les questions de quiz déjà envoyées pour un serveur spécifique
+   * Récupère les questions les plus récentes de quiz déjà envoyées pour un serveur spécifique
    */
   private static async getSentQuizQuestions(guildId: string): Promise<string[]> {
     const sentQuizzes = await prisma.sentQuiz.findMany({
       where: { guildId },
       select: { question: true },
       orderBy: { sentAt: "desc" },
+      take: MAX_PROMPT_HISTORY,
     });
     return sentQuizzes.map((q) => q.question);
   }

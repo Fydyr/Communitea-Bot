@@ -2,6 +2,7 @@ import { Client } from "discordx";
 import { EmbedBuilder, MessageReaction, PartialMessageReaction, User, PartialUser } from "discord.js";
 import { FLAG_TO_LANGUAGE } from "../services/flagLanguages";
 import { TranslationService } from "../services/TranslationService";
+import { extractTranslatableText } from "../services/translationText";
 import { GuildSettingsService, DEFAULT_LANGUAGE, type Language } from "../services/GuildSettingsService";
 import { t } from "../i18n";
 import { LoggerService } from "../services/LoggerService";
@@ -28,7 +29,15 @@ async function handleTranslation(reaction: MessageReaction, emoji: string): Prom
   }
 
   const message = reaction.message.partial ? await reaction.message.fetch() : reaction.message;
-  const content = message.content?.trim();
+
+  if (message.guildId) {
+    const enabled = await GuildSettingsService.isTranslationEnabled(message.guildId);
+    if (!enabled) {
+      return;
+    }
+  }
+
+  const content = extractTranslatableText(message);
   if (!content) {
     return;
   }
@@ -42,8 +51,16 @@ async function handleTranslation(reaction: MessageReaction, emoji: string): Prom
     translatedCache.clear();
   }
 
-  const translated = await TranslationService.translate(content, target);
+  let translated: string | null = null;
+  try {
+    translated = await TranslationService.translate(content, target);
+  } catch (error) {
+    translatedCache.delete(cacheKey);
+    throw error;
+  }
+
   if (!translated) {
+    translatedCache.delete(cacheKey);
     return;
   }
 

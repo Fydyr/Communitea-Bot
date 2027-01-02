@@ -29,6 +29,7 @@ export type Theme = (typeof SUPPORTED_THEMES)[number];
 export const DEFAULT_HOURS: readonly number[] = [8, 20];
 export const DEFAULT_TIMEZONE = "Europe/Paris";
 export const DEFAULT_LANGUAGE: Language = "fr";
+export const DEFAULT_TRANSLATION_ENABLED = true;
 
 export interface GuildSettingsValues {
   hours: number[];
@@ -37,6 +38,7 @@ export interface GuildSettingsValues {
   themes: Theme[];
   quizHours: number[];
   newsHours: number[];
+  translationEnabled: boolean;
   /** true si aucune ligne en base : ce sont les valeurs par défaut. */
   isDefault: boolean;
 }
@@ -117,6 +119,7 @@ export class GuildSettingsService {
         themes: [],
         quizHours: [],
         newsHours: [],
+        translationEnabled: DEFAULT_TRANSLATION_ENABLED,
         isDefault: true,
       };
     }
@@ -128,8 +131,18 @@ export class GuildSettingsService {
       themes: normalizeThemes(row.themes),
       quizHours: sortHours(row.quizHours),
       newsHours: sortHours(row.newsHours),
+      translationEnabled: row.translationEnabled,
       isDefault: false,
     };
+  }
+
+  /** Raccourci pour savoir si la traduction par réaction drapeau est activée. */
+  static async isTranslationEnabled(guildId: string): Promise<boolean> {
+    const row = await prisma.guildSettings.findUnique({
+      where: { guildId },
+      select: { translationEnabled: true },
+    });
+    return row ? row.translationEnabled : DEFAULT_TRANSLATION_ENABLED;
   }
 
   /** Raccourci pour récupérer uniquement la langue (utilisé par l'i18n). */
@@ -284,6 +297,15 @@ export class GuildSettingsService {
       where: { guildId },
       update: { language },
       create: { guildId, language, hours: [...DEFAULT_HOURS] },
+    });
+  }
+
+  /** Active ou désactive la traduction automatique par réaction drapeau. */
+  static async setTranslationEnabled(guildId: string, enabled: boolean): Promise<void> {
+    await prisma.guildSettings.upsert({
+      where: { guildId },
+      update: { translationEnabled: enabled },
+      create: { guildId, translationEnabled: enabled, hours: [...DEFAULT_HOURS] },
     });
   }
 }

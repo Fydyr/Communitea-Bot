@@ -49,6 +49,15 @@ export const it: Record<MessageKey, string> = {
 
   "translate.title": "🌍 Traduzione in {language}",
   "translate.footer": "Tradotto automaticamente",
+  "translate.empty": "⚠️ Questo messaggio non contiene testo traducibile.",
+  "translate.failed": "❌ Impossibile tradurre questo messaggio al momento.",
+
+  "translation.enabled": "✅ Traduzione automatica tramite reazione bandiera attivata su questo server.",
+  "translation.disabled": "✅ Traduzione automatica tramite reazione bandiera disattivata su questo server.",
+
+  "schedule.translation": "🌍 Traduzione auto",
+  "schedule.enabled": "Attivata",
+  "schedule.disabled": "Disattivata",
 
   "about.failed": "❌ Impossibile generare un aneddoto su questo argomento. Riprova più tardi.",
 

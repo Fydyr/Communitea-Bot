@@ -40,15 +40,16 @@ model SentQuiz {
 }
 
 model GuildSettings {
-  id        String   @id @default(cuid())
-  guildId   String   @unique
-  hours     Int[]    @default([8, 20])
-  timezone  String   @default("Europe/Paris")
-  language  String   @default("fr")
-  themes    String[] @default([])
-  quizHours Int[]    @default([])
-  newsHours Int[]    @default([])
-  updatedAt DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  guildId            String   @unique
+  hours              Int[]    @default([8, 20])
+  timezone           String   @default("Europe/Paris")
+  language           String   @default("fr")
+  themes             String[] @default([])
+  quizHours          Int[]    @default([])
+  newsHours          Int[]    @default([])
+  translationEnabled Boolean  @default(true)
+  updatedAt          DateTime @updatedAt
 }
 
 model AnecdoteMessage {

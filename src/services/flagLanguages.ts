@@ -28,3 +28,25 @@ export const FLAG_TO_LANGUAGE: Record<string, FlagLanguage> = {
   "🇸🇪": { code: "sv", name: "suédois" },
   "🇬🇷": { code: "el", name: "grec" },
 };
+
+/**
+ * Résout une locale (ex. `"en-US"`, `"pt-BR"`, `"fr"`) vers la langue cible
+ * correspondante dans `FLAG_TO_LANGUAGE`, ou `null` si inconnue.
+ */
+export function resolveTargetLanguage(locale: string): FlagLanguage | null {
+  const normalized = locale.trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized === "pt-br") {
+    return FLAG_TO_LANGUAGE["🇧🇷"];
+  }
+
+  const base = normalized.split("-")[0];
+  if (!base) {
+    return null;
+  }
+
+  return Object.values(FLAG_TO_LANGUAGE).find((lang) => lang.code === base) ?? null;
+}

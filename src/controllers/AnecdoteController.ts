@@ -1,7 +1,9 @@
-import { Discord, Slash, SlashOption, SlashChoice, ButtonComponent } from "discordx";
+import { Discord, Slash, SlashOption, SlashChoice, ButtonComponent, ContextMenu } from "discordx";
 import {
   CommandInteraction,
   ButtonInteraction,
+  AutocompleteInteraction,
+  MessageContextMenuCommandInteraction,
   PermissionFlagsBits,
   ChannelType,
   TextChannel,
@@ -13,6 +15,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ApplicationCommandOptionType,
+  ApplicationCommandType,
   ApplicationIntegrationType,
   InteractionContextType
 } from "discord.js";
@@ -20,6 +23,10 @@ import { AnecdoteService } from "../services/AnecdoteService";
 import { QuizService } from "../services/QuizService";
 import { LevelService } from "../services/LevelService";
 import { LoggerService } from "../services/LoggerService";
+import { TranslationService } from "../services/TranslationService";
+import { extractTranslatableText } from "../services/translationText";
+import { FLAG_TO_LANGUAGE, resolveTargetLanguage } from "../services/flagLanguages";
+import { filterTimezones } from "../services/timezoneUtils";
 import {
   GuildSettingsService,
   DEFAULT_LANGUAGE,
@@ -486,7 +493,12 @@ export class AnecdoteController {
           { name: t(lang, "schedule.language"), value: LANGUAGE_LABELS[settings.language], inline: true },
           { name: t(lang, "schedule.themes"), value: formatThemes(settings.themes, settings.language), inline: true },
           { name: t(lang, "schedule.quizHours"), value: formatHours(settings.quizHours, settings.language, "-"), inline: true },
-          { name: t(lang, "schedule.newsHours"), value: formatHours(settings.newsHours, settings.language, "-"), inline: true }
+          { name: t(lang, "schedule.newsHours"), value: formatHours(settings.newsHours, settings.language, "-"), inline: true },
+          {
+            name: t(lang, "schedule.translation"),
+            value: t(lang, settings.translationEnabled ? "schedule.enabled" : "schedule.disabled"),
+            inline: true
+          }
         )
         .setTimestamp();
 
@@ -511,7 +523,12 @@ export class AnecdoteController {
       name: "timezone",
       description: "Identifiant de fuseau IANA, ex: Europe/Paris, America/New_York",
       required: true,
-      type: ApplicationCommandOptionType.String
+      type: ApplicationCommandOptionType.String,
+      autocomplete: async (interaction: AutocompleteInteraction) => {
+        const focused = interaction.options.getFocused();
+        const choices = filterTimezones(focused).map((tz) => ({ name: tz, value: tz }));
+        await interaction.respond(choices);
+      },
     })
     timezone: string,
     interaction: CommandInteraction
@@ -579,6 +596,87 @@ export class AnecdoteController {
     } catch (error) {
       await LoggerService.error(`Erreur lors de la définition de la langue: ${error}`);
       await interaction.editReply(t(DEFAULT_LANGUAGE, "common.error"));
+    }
+  }
+
+  @Slash({
+    name: "translation",
+    description: "Active ou désactive la traduction automatique par réaction drapeau",
+    defaultMemberPermissions: PermissionFlagsBits.Administrator
+  })
+  async setTranslation(
+    @SlashOption({
+      name: "enabled",
+      description: "Activer ou désactiver la traduction par drapeau",
+      required: true,
+      type: ApplicationCommandOptionType.Boolean
+    })
+    enabled: boolean,
+    interaction: CommandInteraction
+  ): Promise<void> {
+    await interaction.deferReply({ flags: 64 });
+    const lang = await langOf(interaction.guildId);
+
+    try {
+      if (!interaction.guildId) {
+        await interaction.editReply(t(lang, "common.notInGuild"));
+        return;
+      }
+
+      await GuildSettingsService.setTranslationEnabled(interaction.guildId, enabled);
+      await interaction.editReply(t(lang, enabled ? "translation.enabled" : "translation.disabled"));
+      await LoggerService.info(`Traduction par drapeau ${enabled ? "activée" : "désactivée"} pour le serveur ${interaction.guildId}`);
+    } catch (error) {
+      await LoggerService.error(`Erreur lors de la mise à jour de la traduction: ${error}`);
+      await interaction.editReply(t(lang, "common.error"));
+    }
+  }
+
+  @ContextMenu({
+    name: "Traduire",
+    type: ApplicationCommandType.Message,
+    ...USER_APP
+  })
+  async translateMessage(interaction: MessageContextMenuCommandInteraction): Promise<void> {
+    await interaction.deferReply({ flags: 64 });
+
+    let uiLang: Language = DEFAULT_LANGUAGE;
+    try {
+      let target = FLAG_TO_LANGUAGE["🇫🇷"];
+
+      if (interaction.guildId) {
+        uiLang = await GuildSettingsService.getLanguage(interaction.guildId);
+        target = resolveTargetLanguage(uiLang) ?? FLAG_TO_LANGUAGE["🇫🇷"];
+      } else {
+        const locale = interaction.locale ?? "";
+        const base = locale.split("-")[0]?.toLowerCase() ?? "";
+        uiLang = GuildSettingsService.isValidLanguage(base) ? base : DEFAULT_LANGUAGE;
+        target = resolveTargetLanguage(locale) ?? resolveTargetLanguage(uiLang) ?? FLAG_TO_LANGUAGE["🇫🇷"];
+      }
+
+      const text = extractTranslatableText(interaction.targetMessage);
+      if (!text) {
+        await interaction.editReply(t(uiLang, "translate.empty"));
+        return;
+      }
+
+      const translated = await TranslationService.translate(text, target);
+      if (!translated) {
+        await interaction.editReply(t(uiLang, "translate.failed"));
+        return;
+      }
+
+      const embed = new EmbedBuilder()
+        .setColor(0x5865F2)
+        .setTitle(t(uiLang, "translate.title", { language: target.name }))
+        .setDescription(translated.slice(0, 4096))
+        .setFooter({ text: t(uiLang, "translate.footer") })
+        .setTimestamp();
+
+      await interaction.editReply({ embeds: [embed] });
+    } catch (error) {
+      await LoggerService.error(`Erreur menu contextuel Traduire: ${error}`);
+      await interaction.editReply(t(uiLang, "translate.failed"));
     }
   }
 
