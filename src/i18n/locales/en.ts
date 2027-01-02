@@ -2,6 +2,7 @@ import type { MessageKey } from "./fr";
 
 export const en: Record<MessageKey, string> = {
   "common.notInGuild": "❌ This command must be used in a server.",
+  "common.noPermission": "❌ You must be an administrator to use this command.",
   "common.error": "❌ An error occurred.",
 
   "setup.updated": "✅ Configuration updated for <#{channel}>{roleSuffix}.",
@@ -13,12 +14,12 @@ export const en: Record<MessageKey, string> = {
   "remove.notConfigured": "⚠️ The channel <#{channel}> was not configured for anecdotes.",
   "remove.error": "❌ An error occurred while removing the configuration.",
 
-  "list.empty": "📭 No channel is configured for anecdotes on this server.\nUse `/setup` to configure one.",
+  "list.empty": "📭 No channel is configured for anecdotes on this server.\nUse `/anecdote setup` to configure one.",
   "list.title": "📚 Configured anecdote channels",
   "list.footer": "{count} channel(s) configured",
 
   "send.noPermission": "❌ You don't have permission to use this command.",
-  "send.noChannel": "❌ No channel is configured for anecdotes on this server.\nUse `/setup` to configure one.",
+  "send.noChannel": "❌ No channel is configured for anecdotes on this server.\nUse `/anecdote setup` to configure one.",
   "send.success": "✅ Anecdote sent to: {channels}",
   "send.error": "❌ Error while sending the anecdote. Check the logs.",
 
@@ -100,7 +101,7 @@ export const en: Record<MessageKey, string> = {
   "quizSetup.error": "❌ An error occurred while configuring quizzes.",
   "quizRemove.success": "✅ Channel <#{channel}> will no longer receive dedicated quizzes.",
   "quizRemove.notConfigured": "⚠️ Channel <#{channel}> was not configured for quizzes.",
-  "quizList.empty": "📭 No dedicated channel is configured for quizzes (anecdote channels are used by default).\nUse `/quiz-setup` to set one up.",
+  "quizList.empty": "📭 No dedicated channel is configured for quizzes (anecdote channels are used by default).\nUse `/quiz setup` to set one up.",
   "quizList.title": "🧠 Configured quiz channels",
   "quizList.footer": "{count} channel(s) configured",
 
@@ -121,7 +122,22 @@ export const en: Record<MessageKey, string> = {
   "level.level": "🏆 Level",
   "level.xp": "✨ XP",
   "level.quiz": "🧠 Quiz (correct / answered)",
+  "level.progress": "📈 Progress",
+  "level.rank": "🥇 Rank",
+  "level.rankValue": "#{rank} / {total}",
+  "level.unranked": "Unranked",
+  "level.streak": "🔥 Streak (current / best)",
+  "level.streakValue": "{current} (best: {best})",
   "level.notInGuild": "❌ Levels are only available in a server.",
+
+  "levelRole.added": "✅ Role <@&{role}> will be automatically assigned at level **{level}**.",
+  "levelRole.removed": "✅ Automatic role for level **{level}** has been removed.",
+  "levelRole.notFound": "⚠️ No automatic role is configured for level **{level}**.",
+  "levelRole.invalidLevel": "❌ Level must be an integer between 1 and 100.",
+  "levelRole.listEmpty": "📭 No automatic level roles are configured on this server.",
+  "levelRole.listTitle": "🏅 Automatic level roles",
+  "levelRole.listLine": "• Level **{level}** → <@&{role}>",
+  "levelRole.listFooter": "{count} role(s) configured",
 
   "leaderboard.xpTitle": "🏆 XP leaderboard",
   "leaderboard.quizTitle": "🧠 Quiz leaderboard",
@@ -140,7 +156,7 @@ export const en: Record<MessageKey, string> = {
   "newsRemove.success": "✅ Channel <#{channel}> will no longer receive news.",
   "newsRemove.notConfigured": "⚠️ Channel <#{channel}> was not configured for news.",
 
-  "newsList.empty": "📭 No channel is configured for news on this server.\nUse `/news-setup` to set one up.",
+  "newsList.empty": "📭 No channel is configured for news on this server.\nUse `/news setup` to set one up.",
   "newsList.title": "📰 Configured news channels",
   "newsList.footer": "{count} channel(s) configured",
 
@@ -155,8 +171,40 @@ export const en: Record<MessageKey, string> = {
   "news.degraded": "⚠️ Automatic summaries unavailable: only titles and links are shown.",
   "news.unverified": "⚠️ Generated without a web search: check the sources before sharing.",
   "news.failed": "❌ Could not fetch the news. Try again later.",
-  "news.noChannel": "❌ No channel is configured for news on this server.\nUse `/news-setup` to set one up.",
+  "news.noChannel": "❌ No channel is configured for news on this server.\nUse `/news setup` to set one up.",
   "news.success": "✅ News sent to: {channels}",
+
+  "newsFeed.added": "✅ RSS feed added: <{url}>",
+  "newsFeed.exists": "⚠️ This RSS feed is already configured on this server.",
+  "newsFeed.limitReached": "❌ Limit reached: maximum {max} custom feeds per server.",
+  "newsFeed.invalidUrl": "❌ RSS feed URL rejected (only public `http`/`https` URLs are allowed).",
+  "newsFeed.removed": "✅ RSS feed removed: <{url}>",
+  "newsFeed.notFound": "⚠️ This RSS feed is not configured on this server.",
+  "newsFeed.listEmpty": "📭 No custom RSS feeds configured (default feeds are used).",
+  "newsFeed.listTitle": "📡 Custom RSS feeds",
+  "newsFeed.listFooter": "{count} feed(s) configured",
+
+  "help.title": "📖 Help — Communitea-Bot",
+  "help.intro": "Select a category below to browse available commands.",
+  "help.placeholder": "Choose a category...",
+  "help.cat.anecdotes.label": "Anecdotes",
+  "help.cat.anecdotes.desc": "Daily and on-demand tech anecdotes",
+  "help.cat.anecdotes.body": "• `/anecdote about <sujet>` — Generate an anecdote on a topic\n• `/anecdote setup <channel> [role]` — Configure a channel (Admin)\n• `/anecdote remove <channel>` — Remove a channel (Admin)\n• `/anecdote list` — List configured channels (Admin)\n• `/anecdote stats` — Delivery statistics (Admin)\n• `/anecdote history` — Paginated history and votes (Admin)\n• `/anecdote send` — Trigger an immediate post (Owner)",
+  "help.cat.quiz.label": "Quiz",
+  "help.cat.quiz.desc": "Interactive quizzes, themes, and difficulty",
+  "help.cat.quiz.body": "• `/quiz play [theme] [difficulte]` — Start an interactive quiz\n• `/quiz setup <channel> [role]` — Configure a dedicated channel (Admin)\n• `/quiz remove <channel>` — Remove a dedicated channel (Admin)\n• `/quiz list` — List dedicated channels (Admin)\n• `/quiz hour-add <hour>` — Add a scheduled quiz hour (Admin)\n• `/quiz hour-remove <hour>` — Remove a scheduled quiz hour (Admin)",
+  "help.cat.news.label": "Tech news",
+  "help.cat.news.desc": "Daily digests and custom RSS feeds",
+  "help.cat.news.body": "• `/news setup <channel> [role]` — Configure a news channel (Admin)\n• `/news remove <channel>` — Remove a news channel (Admin)\n• `/news list` — List news channels (Admin)\n• `/news hour-add <hour>` / `hour-remove <hour>` — Schedule (Admin)\n• `/news send` — Send a digest immediately (Admin)\n• `/news feed-add <url> [name]` — Add a custom RSS feed (Admin)\n• `/news feed-remove <url>` / `feed-list` — Manage feeds (Admin)",
+  "help.cat.progression.label": "Progression",
+  "help.cat.progression.desc": "XP, levels, streaks, and leaderboards",
+  "help.cat.progression.body": "• `/level [membre]` — Level, progress bar, rank, and streaks\n• `/leaderboard` — Server XP leaderboard\n• `/quiz-leaderboard` — Correct quiz answers leaderboard\n• `/config level-role add|remove|list` — Automatic level roles (Admin)",
+  "help.cat.translation.label": "Translation",
+  "help.cat.translation.desc": "Automatic flags and context menu",
+  "help.cat.translation.body": "• **Flag reaction** — Translates a text message or embed\n• **`Traduire` context menu** — Private ephemeral reply (right-click → Apps)\n• `/config translation <enabled>` — Toggle flag reactions (Admin)",
+  "help.cat.config.label": "Configuration",
+  "help.cat.config.desc": "Schedule, timezone, language, themes, and roles",
+  "help.cat.config.body": "• `/config schedule` — Server configuration summary\n• `/config hour-add <hour>` / `hour-remove <hour>` — Anecdote hours\n• `/config timezone <timezone>` — IANA timezone (autocomplete)\n• `/config language <code>` — Language (`fr`, `en`, `es`, `de`, `it`)\n• `/config theme-add <theme>` / `theme-remove <theme>` — Active themes\n• `/config translation <enabled>` — Flag translation\n• `/config level-role add|remove|list` — Level roles",
 
   "schedule.newsHours": "📰 Scheduled news",
 };

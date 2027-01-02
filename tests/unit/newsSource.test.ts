@@ -2,6 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("axios", () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 
+vi.mock("../../src/services/urlSafety", () => ({
+  FEED_TIMEOUT_MS: 8_000,
+  MAX_FEED_BYTES: 2 * 1024 * 1024,
+  MAX_REDIRECTS: 3,
+  validateFeedUrl: vi.fn(async (url: string) => ({ ok: true, url })),
+}));
+
 vi.mock("../../src/services/LoggerService", () => ({
   LoggerService: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
@@ -24,8 +31,10 @@ vi.mock("../../src/services/AnecdoteService", () => ({
 import axios from "axios";
 import { NewsSourceService } from "../../src/services/NewsSourceService";
 import { GeminiService } from "../../src/services/GeminiService";
+import { validateFeedUrl } from "../../src/services/urlSafety";
 
 const get = axios.get as unknown as ReturnType<typeof vi.fn>;
+const mockValidate = validateFeedUrl as unknown as ReturnType<typeof vi.fn>;
 const summarize = GeminiService.summarizeNewsItems as unknown as ReturnType<typeof vi.fn>;
 const searchNews = GeminiService.searchNews as unknown as ReturnType<typeof vi.fn>;
 const generateDigest = GeminiService.generateNewsDigest as unknown as ReturnType<typeof vi.fn>;
@@ -46,7 +55,10 @@ function feedXml(count: number, prefix: string): string {
 }
 
 describe("NewsSourceService.buildDigest", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockValidate.mockImplementation(async (url: string) => ({ ok: true, url }));
+  });
 
   it("niveau 1 : construit le digest depuis le RSS avec les résumés Gemini", async () => {
     get.mockResolvedValue({ data: feedXml(4, "rss") });
@@ -183,5 +195,68 @@ describe("NewsSourceService.buildDigest", () => {
 
     const digest = await NewsSourceService.buildDigest("fr", ["securite"], new Set(), NOW);
     expect(digest?.tier).toBe("rss");
+  });
+
+  it("fusionne les flux personnalisés même pour le thème histoire", async () => {
+    get.mockResolvedValue({ data: feedXml(3, "custom") });
+    summarize.mockResolvedValue(["R1.", "R2.", "R3."]);
+
+    const digest = await NewsSourceService.buildDigest(
+      "fr",
+      ["histoire"],
+      new Set(),
+      NOW,
+      [{ url: "https://custom.example/rss.xml", name: "CustomBlog" }]
+    );
+
+    expect(digest?.tier).toBe("rss");
+    expect(digest?.items[0].source).toBe("CustomBlog");
+    expect(get).toHaveBeenCalledWith(
+      "https://custom.example/rss.xml",
+      expect.objectContaining({ maxRedirects: 0 })
+    );
+  });
+
+  it("ne télécharge jamais un flux bloqué par validateFeedUrl", async () => {
+    mockValidate.mockResolvedValue({ ok: false, reason: "private or reserved ip" });
+    searchNews.mockResolvedValue(null);
+    generateDigest.mockResolvedValue(null);
+
+    const digest = await NewsSourceService.buildDigest(
+      "fr",
+      ["histoire"],
+      new Set(),
+      NOW,
+      [{ url: "http://169.254.169.254/latest/meta-data/" }]
+    );
+
+    expect(digest).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("bloque une redirection vers une IP privée", async () => {
+    get.mockResolvedValueOnce({
+      status: 302,
+      headers: { location: "http://127.0.0.1/secret" },
+      data: "",
+    });
+    mockValidate.mockImplementation(async (url: string) =>
+      url.includes("127.0.0.1")
+        ? { ok: false, reason: "private or reserved ip" }
+        : { ok: true, url }
+    );
+    searchNews.mockResolvedValue(null);
+    generateDigest.mockResolvedValue(null);
+
+    const digest = await NewsSourceService.buildDigest(
+      "fr",
+      ["histoire"],
+      new Set(),
+      NOW,
+      [{ url: "https://public.example/redirect.xml" }]
+    );
+
+    expect(digest).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });

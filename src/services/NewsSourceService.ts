@@ -5,11 +5,26 @@ import { AnecdoteService } from "./AnecdoteService";
 import { parseFeed } from "./rssParser";
 import { feedsForThemes } from "./newsFeeds";
 import { selectItems } from "./newsSelection";
+import {
+  FEED_TIMEOUT_MS,
+  MAX_FEED_BYTES,
+  MAX_REDIRECTS,
+  validateFeedUrl,
+} from "./urlSafety";
 import { MIN_ITEMS, type NewsDigest, type NewsItem, type RawFeedItem } from "./newsTypes";
 import type { Language, Theme } from "./GuildSettingsService";
 
-const FEED_TIMEOUT_MS = 8_000;
 const FEED_USER_AGENT = "Discord Bot News/1.0 (+https://github.com/Fydyr/discord-bot)";
+
+export interface CustomFeedInput {
+  url: string;
+  name?: string | null;
+}
+
+interface FeedTarget {
+  url: string;
+  source: string;
+}
 
 export class NewsSourceService {
   /** Nom de source lisible déduit de l'URL du flux (ex. "krebsonsecurity.com"). */
@@ -22,18 +37,55 @@ export class NewsSourceService {
   }
 
   /**
+   * Télécharge un flux RSS avec validation anti-SSRF avant la requête et à
+   * chaque redirection HTTP (max 3), timeout et limite de taille.
+   */
+  private static async fetchFeedText(initialUrl: string): Promise<string> {
+    let currentUrl = initialUrl;
+
+    for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
+      const validation = await validateFeedUrl(currentUrl);
+      if (!validation.ok) {
+        throw new Error(`Flux RSS bloqué (anti-SSRF: ${validation.reason})`);
+      }
+
+      const response = await axios.get(validation.url, {
+        timeout: FEED_TIMEOUT_MS,
+        maxRedirects: 0,
+        maxContentLength: MAX_FEED_BYTES,
+        maxBodyLength: MAX_FEED_BYTES,
+        responseType: "text",
+        validateStatus: (status) => (status >= 200 && status < 300) || (status >= 300 && status < 400),
+        headers: { "User-Agent": FEED_USER_AGENT, Accept: "application/rss+xml, application/xml, text/xml" },
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers?.location;
+        if (!location || typeof location !== "string") {
+          throw new Error(`Redirection HTTP invalide (${response.status})`);
+        }
+        if (redirectCount === MAX_REDIRECTS) {
+          throw new Error("Trop de redirections HTTP");
+        }
+        currentUrl = new URL(location, validation.url).toString();
+        continue;
+      }
+
+      return String(response.data);
+    }
+
+    throw new Error("Trop de redirections HTTP");
+  }
+
+  /**
    * Récupère et parse tous les flux, en ignorant ceux qui échouent : un flux
    * mort ne doit pas priver le digest des autres.
    */
-  private static async fetchFeeds(feedUrls: string[]): Promise<RawFeedItem[]> {
+  private static async fetchFeeds(targets: FeedTarget[]): Promise<RawFeedItem[]> {
     const results = await Promise.allSettled(
-      feedUrls.map(async (feedUrl) => {
-        const response = await axios.get(feedUrl, {
-          timeout: FEED_TIMEOUT_MS,
-          responseType: "text",
-          headers: { "User-Agent": FEED_USER_AGENT, Accept: "application/rss+xml, application/xml, text/xml" },
-        });
-        return parseFeed(String(response.data), this.sourceNameOf(feedUrl));
+      targets.map(async (target) => {
+        const xml = await this.fetchFeedText(target.url);
+        return parseFeed(xml, target.source);
       })
     );
 
@@ -44,7 +96,7 @@ export class NewsSourceService {
         items.push(...result.value);
       } else {
         await LoggerService.warning(
-          `Flux RSS injoignable (${feedUrls[index]}): ${String(result.reason).substring(0, 150)}`
+          `Flux RSS injoignable (${targets[index].url}): ${String(result.reason).substring(0, 150)}`
         );
       }
     }
@@ -52,19 +104,47 @@ export class NewsSourceService {
     return items;
   }
 
+  /** Fusionne les flux personnalisés (prioritaires) et ceux des thèmes sans doublons. */
+  private static buildTargets(themes: Theme[], customFeeds: CustomFeedInput[]): FeedTarget[] {
+    const seen = new Set<string>();
+    const targets: FeedTarget[] = [];
+
+    for (const feed of customFeeds) {
+      const url = feed.url.trim();
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      targets.push({
+        url,
+        source: feed.name?.trim() || this.sourceNameOf(url),
+      });
+    }
+
+    for (const url of feedsForThemes(themes)) {
+      if (seen.has(url)) continue;
+      seen.add(url);
+      targets.push({
+        url,
+        source: this.sourceNameOf(url),
+      });
+    }
+
+    return targets;
+  }
+
   /** Niveau 1 : flux RSS, résumés par Gemini, mode dégradé si les résumés échouent. */
   private static async fromRss(
     language: Language,
     themes: Theme[],
     sentUrls: Set<string>,
-    now: Date
+    now: Date,
+    customFeeds: CustomFeedInput[]
   ): Promise<NewsDigest | null> {
-    const feedUrls = feedsForThemes(themes);
-    if (feedUrls.length === 0) {
+    const targets = this.buildTargets(themes, customFeeds);
+    if (targets.length === 0) {
       return null;
     }
 
-    const raw = await this.fetchFeeds(feedUrls);
+    const raw = await this.fetchFeeds(targets);
     const selected = selectItems(raw, sentUrls, now);
 
     if (selected.length < MIN_ITEMS) {
@@ -105,11 +185,12 @@ export class NewsSourceService {
     language: Language,
     themes: Theme[],
     sentUrls: Set<string>,
-    now: Date = new Date()
+    now: Date = new Date(),
+    customFeeds: CustomFeedInput[] = []
   ): Promise<NewsDigest | null> {
     const themesContext = AnecdoteService.buildThemesContext(themes);
 
-    const fromRss = await this.fromRss(language, themes, sentUrls, now);
+    const fromRss = await this.fromRss(language, themes, sentUrls, now, customFeeds);
     if (fromRss) {
       return fromRss;
     }

@@ -18,6 +18,14 @@ vi.mock("../../src/services/NewsService", () => ({
   NewsService: { sendDigestToGuild: vi.fn() },
 }));
 
+vi.mock("../../src/services/GuildNewsFeedService", () => ({
+  GuildNewsFeedService: {
+    add: vi.fn(),
+    remove: vi.fn(),
+    list: vi.fn(),
+  },
+}));
+
 const { newsChannel } = vi.hoisted(() => ({
   newsChannel: {
     findUnique: vi.fn(),
@@ -34,10 +42,14 @@ vi.mock("../../src/lib/prisma", () => ({ prisma: { newsChannel } }));
 import { NewsController } from "../../src/controllers/NewsController";
 import { GuildSettingsService } from "../../src/services/GuildSettingsService";
 import { NewsService } from "../../src/services/NewsService";
+import { GuildNewsFeedService } from "../../src/services/GuildNewsFeedService";
 
 const addNewsHour = GuildSettingsService.addNewsHour as unknown as ReturnType<typeof vi.fn>;
 const removeNewsHour = GuildSettingsService.removeNewsHour as unknown as ReturnType<typeof vi.fn>;
 const sendDigestToGuild = NewsService.sendDigestToGuild as unknown as ReturnType<typeof vi.fn>;
+const addFeed = GuildNewsFeedService.add as unknown as ReturnType<typeof vi.fn>;
+const removeFeed = GuildNewsFeedService.remove as unknown as ReturnType<typeof vi.fn>;
+const listFeeds = GuildNewsFeedService.list as unknown as ReturnType<typeof vi.fn>;
 
 const channel = { id: "c1", name: "actu" } as any;
 
@@ -98,7 +110,7 @@ describe("NewsController", () => {
 
     await controller.listNews(interaction);
 
-    expect(String(editReply.mock.calls[0][0])).toContain("/news-setup");
+    expect(String(editReply.mock.calls[0][0])).toContain("/news setup");
   });
 
   it("hour-add : refuse une heure invalide", async () => {
@@ -157,7 +169,7 @@ describe("NewsController", () => {
 
     // Message distinct de l'échec de sourcing : ici, attendre ne sert à rien.
     const reply = String(editReply.mock.calls[0][0]);
-    expect(reply).toContain("/news-setup");
+    expect(reply).toContain("/news setup");
     expect(reply).not.toContain("Impossible de récupérer les news");
     // Aucun sourcing n'est lancé pour rien.
     expect(sendDigestToGuild).not.toHaveBeenCalled();
@@ -177,5 +189,42 @@ describe("NewsController", () => {
     expect(newsChannel.create).not.toHaveBeenCalled();
     expect(newsChannel.update).not.toHaveBeenCalled();
     expect(String(editReply.mock.calls[0][0])).toContain("SendMessages, EmbedLinks");
+  });
+
+  it("feed-add : confirme l'ajout d'un flux RSS valide", async () => {
+    addFeed.mockResolvedValue({ status: "added", url: "https://example.com/rss.xml", name: "Ex" });
+    const { interaction, editReply } = createMockInteraction({ guildId: "g1" });
+
+    await controller.addFeed("https://example.com/rss.xml", "Ex", interaction);
+
+    expect(addFeed).toHaveBeenCalledWith("g1", "https://example.com/rss.xml", "Ex");
+    expect(String(editReply.mock.calls[0][0])).toContain("https://example.com/rss.xml");
+  });
+
+  it("feed-add : refuse une URL rejetée par l'anti-SSRF", async () => {
+    addFeed.mockResolvedValue({ status: "invalid-url", reason: "private or reserved ip" });
+    const { interaction, editReply } = createMockInteraction({ guildId: "g1" });
+
+    await controller.addFeed("http://127.0.0.1/rss", null, interaction);
+
+    expect(String(editReply.mock.calls[0][0])).toContain("refusée");
+  });
+
+  it("feed-remove : signale un flux absent", async () => {
+    removeFeed.mockResolvedValue(false);
+    const { interaction, editReply } = createMockInteraction({ guildId: "g1" });
+
+    await controller.removeFeed("https://missing.example/rss", interaction);
+
+    expect(String(editReply.mock.calls[0][0])).toContain("pas configuré");
+  });
+
+  it("feed-list : affiche les flux configurés", async () => {
+    listFeeds.mockResolvedValue([{ id: "f1", guildId: "g1", url: "https://example.com/rss.xml", name: "Ex", createdAt: new Date() }]);
+    const { interaction, editReply } = createMockInteraction({ guildId: "g1" });
+
+    await controller.listFeeds(interaction);
+
+    expect(editReply.mock.calls[0][0].embeds[0].data.description).toContain("https://example.com/rss.xml");
   });
 });

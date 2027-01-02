@@ -18,6 +18,8 @@ export interface AwardResult {
   leveledUp: boolean;
   level: number;
   xp: number;
+  currentStreak: number;
+  bestStreak: number;
 }
 
 export interface StatsEntry {
@@ -26,6 +28,20 @@ export interface StatsEntry {
   level: number;
   quizAnswered: number;
   quizCorrect: number;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface ProgressBarInfo {
+  bar: string;
+  currentInLevel: number;
+  neededInLevel: number;
+  percent: number;
+}
+
+export interface RankInfo {
+  rank: number | null;
+  total: number;
 }
 
 export class LevelService {
@@ -45,8 +61,24 @@ export class LevelService {
     return tier.base + (correct ? tier.correctBonus : 0);
   }
 
+  /** Construit une barre de progression visuelle vers le niveau suivant. */
+  static buildProgressBar(xp: number, level: number, length = 10): ProgressBarInfo {
+    const safeXp = Math.max(0, xp);
+    const startXp = this.xpForLevel(level);
+    const nextXp = this.xpForLevel(level + 1);
+    const neededInLevel = Math.max(1, nextXp - startXp);
+    const currentInLevel = Math.min(neededInLevel, Math.max(0, safeXp - startXp));
+    const ratio = currentInLevel / neededInLevel;
+    const filled = Math.min(length, Math.max(0, Math.round(ratio * length)));
+    const bar = `${"█".repeat(filled)}${"░".repeat(Math.max(0, length - filled))}`;
+    const percent = Math.min(100, Math.max(0, Math.round(ratio * 100)));
+
+    return { bar, currentInLevel, neededInLevel, percent };
+  }
+
   /**
    * Attribue de l'XP une seule fois par (utilisateur, source, refId).
+   * Met également à jour les séries (`currentStreak`, `bestStreak`) pour les quiz.
    * Renvoie null si l'XP a déjà été attribuée pour cette référence.
    */
   static async award(
@@ -70,36 +102,64 @@ export class LevelService {
       throw error;
     }
 
+    const previous = await prisma.userStats.findUnique({
+      where: { guildId_userId: { guildId, userId } },
+    });
+
+    const isQuiz = source === "quiz";
+    const isCorrect = isQuiz && Boolean(options.correct);
+
+    let nextCurrentStreak = previous?.currentStreak ?? 0;
+    let nextBestStreak = previous?.bestStreak ?? 0;
+    if (isQuiz) {
+      if (isCorrect) {
+        nextCurrentStreak += 1;
+        nextBestStreak = Math.max(nextBestStreak, nextCurrentStreak);
+      } else {
+        nextCurrentStreak = 0;
+      }
+    }
+
+    const newXp = (previous?.xp ?? 0) + amount;
+    const prevLevel = previous?.level ?? 0;
+    const newLevel = this.levelForXp(newXp);
+    const leveledUp = newLevel > prevLevel;
+
     const stats = await prisma.userStats.upsert({
       where: { guildId_userId: { guildId, userId } },
       create: {
         guildId,
         userId,
         xp: amount,
-        level: 0,
-        quizAnswered: source === "quiz" ? 1 : 0,
-        quizCorrect: source === "quiz" && options.correct ? 1 : 0,
+        level: newLevel,
+        quizAnswered: isQuiz ? 1 : 0,
+        quizCorrect: isCorrect ? 1 : 0,
+        currentStreak: nextCurrentStreak,
+        bestStreak: nextBestStreak,
       },
       update: {
         xp: { increment: amount },
-        quizAnswered: source === "quiz" ? { increment: 1 } : undefined,
-        quizCorrect: source === "quiz" && options.correct ? { increment: 1 } : undefined,
+        level: newLevel,
+        quizAnswered: isQuiz ? { increment: 1 } : undefined,
+        quizCorrect: isCorrect ? { increment: 1 } : undefined,
+        currentStreak: nextCurrentStreak,
+        bestStreak: nextBestStreak,
       },
     });
 
-    const newLevel = this.levelForXp(stats.xp);
-    const leveledUp = newLevel > stats.level;
-    if (newLevel !== stats.level) {
-      await prisma.userStats.update({ where: { id: stats.id }, data: { level: newLevel } });
-    }
-
-    return { leveledUp, level: newLevel, xp: stats.xp };
+    return {
+      leveledUp,
+      level: stats.level,
+      xp: stats.xp,
+      currentStreak: stats.currentStreak,
+      bestStreak: stats.bestStreak,
+    };
   }
 
   static async getStats(guildId: string, userId: string): Promise<StatsEntry> {
     const row = await prisma.userStats.findUnique({ where: { guildId_userId: { guildId, userId } } });
     if (!row) {
-      return { userId, xp: 0, level: 0, quizAnswered: 0, quizCorrect: 0 };
+      return { userId, xp: 0, level: 0, quizAnswered: 0, quizCorrect: 0, currentStreak: 0, bestStreak: 0 };
     }
     return {
       userId: row.userId,
@@ -107,7 +167,27 @@ export class LevelService {
       level: row.level,
       quizAnswered: row.quizAnswered,
       quizCorrect: row.quizCorrect,
+      currentStreak: row.currentStreak,
+      bestStreak: row.bestStreak,
     };
+  }
+
+  /** Rang XP d'un membre sur le serveur (`#1` pour la meilleure XP). */
+  static async getRank(guildId: string, userId: string): Promise<RankInfo> {
+    const [total, row] = await Promise.all([
+      prisma.userStats.count({ where: { guildId } }),
+      prisma.userStats.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { xp: true } }),
+    ]);
+
+    if (!row || total === 0) {
+      return { rank: null, total };
+    }
+
+    const ahead = await prisma.userStats.count({
+      where: { guildId, xp: { gt: row.xp } },
+    });
+
+    return { rank: ahead + 1, total };
   }
 
   static async xpLeaderboard(guildId: string, limit = 10): Promise<StatsEntry[]> {
@@ -122,6 +202,8 @@ export class LevelService {
       level: r.level,
       quizAnswered: r.quizAnswered,
       quizCorrect: r.quizCorrect,
+      currentStreak: r.currentStreak,
+      bestStreak: r.bestStreak,
     }));
   }
 
@@ -137,6 +219,8 @@ export class LevelService {
       level: r.level,
       quizAnswered: r.quizAnswered,
       quizCorrect: r.quizCorrect,
+      currentStreak: r.currentStreak,
+      bestStreak: r.bestStreak,
     }));
   }
 }

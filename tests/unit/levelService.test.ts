@@ -48,3 +48,32 @@ describe("LevelService.quizXpAmount", () => {
     expect(LevelService.quizXpAmount(true, "difficile")).toBe(40);
   });
 });
+
+describe("LevelService.buildProgressBar", () => {
+  it("calcule la barre à 0%, 50% et 100% pour les niveaux 0 et supérieurs", () => {
+    expect(LevelService.buildProgressBar(0, 0)).toEqual({
+      bar: "░░░░░░░░░░",
+      currentInLevel: 0,
+      neededInLevel: 100,
+      percent: 0,
+    });
+    expect(LevelService.buildProgressBar(50, 0)).toEqual({
+      bar: "█████░░░░░",
+      currentInLevel: 50,
+      neededInLevel: 100,
+      percent: 50,
+    });
+    expect(LevelService.buildProgressBar(250, 1)).toEqual({
+      bar: "█████░░░░░",
+      currentInLevel: 150,
+      neededInLevel: 300,
+      percent: 50,
+    });
+    expect(LevelService.buildProgressBar(400, 1)).toEqual({
+      bar: "██████████",
+      currentInLevel: 300,
+      neededInLevel: 300,
+      percent: 100,
+    });
+  });
+});

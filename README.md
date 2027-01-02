@@ -2,7 +2,7 @@
 	<img src="./src/assets/img/banniere.svg" alt="communitea-bot-banner" width="800">
 </p>
 <p align="center">
-	<em>Un bot Discord complet pour animer votre communauté tech : anecdotes quotidiennes, quiz interactifs, digests de news, progression XP et traduction multilingue.</em>
+	<em>Un bot Discord complet pour animer votre communauté tech : anecdotes quotidiennes, quiz persistants, digests de news avec flux RSS personnalisés, progression XP/streaks/rôles et traduction multilingue.</em>
 </p>
 <p align="center">
 	<img src="https://img.shields.io/github/license/Fydyr/communitea-bot?style=plastic&logo=opensourceinitiative&logoColor=white&color=0080ff" alt="license">
@@ -41,85 +41,83 @@
 
 Communitea-Bot est un bot Discord développé en TypeScript (`discord.js` v14, `discordx`, Prisma/PostgreSQL). Il propose :
 
-- **📚 Anecdotes tech quotidiennes** — envoi programmé selon le fuseau horaire, les heures et les thèmes de chaque serveur, génération via Google Gemini avec fallback Wikipedia, historique, votes par boutons et récapitulatif hebdomadaire (dimanche 20h).
-- **🧠 Quiz interactifs** — quiz manuels (`/quiz`) ou programmés, mémoire anti-répétition par serveur, boutons de réponse et feedback explicatif.
-- **📰 News tech quotidiennes** — digest de 3 à 5 actualités via une cascade RSS → recherche web Gemini → génération Gemini, retry automatique toutes les 30 minutes et déduplication sur 7 jours.
-- **🏆 Progression XP & classements** — gain d'XP sur les votes et quiz, calcul de niveaux, `/level`, `/leaderboard` et `/quiz-leaderboard`.
-- **🌍 Traduction multilingue** — réactions drapeaux (messages texte et embeds), toggle par serveur (`/translation`) et menu contextuel éphémère **`Traduire`** (compatible `UserInstall`).
-- **🗣️ i18n complète** — interface et contenus générés en 5 langues : `fr`, `en`, `es`, `de`, `it`.
+- **📚 Anecdotes tech quotidiennes** — envoi programmé selon le fuseau horaire, les heures et les thèmes de chaque serveur, génération via Google Gemini avec fallback Wikipedia, historique paginé, votes par boutons et récapitulatif hebdomadaire (dimanche 20h).
+- **🧠 Quiz interactifs persistants** — quiz manuels (`/quiz play`) ou programmés dans un salon dédié (fallback sur les salons d'anecdotes), persistés en base (`ActiveQuiz` + `QuizAnswer`) pour survivre aux redémarrages, options `theme` et `difficulte` (`facile`/`moyen`/`difficile`), blocage des réponses multiples, clôture automatique avec révélation et stats de participation.
+- **📰 News tech quotidiennes** — digest de 3 à 5 actualités via une cascade RSS (flux par thème + **flux RSS personnalisés par serveur protégés anti-SSRF**) → recherche web Gemini → génération Gemini, retry automatique toutes les 30 minutes et déduplication sur 7 jours.
+- **🏆 Progression XP, séries & rôles automatiques** — gain d'XP adapté à la difficulté, suivi des streaks (`currentStreak`, `bestStreak`), barre de progression visuelle et rang serveur dans `/level`, classements `/leaderboard` et `/quiz-leaderboard`, et attribution automatique de rôles par niveau (`/config level-role`).
+- **🌍 Traduction multilingue** — réactions drapeaux (texte et embeds), toggle serveur (`/config translation`) et menu contextuel éphémère **`Traduire`** (compatible `UserInstall`).
+- **📖 Aide interactive** — `/help` avec menu déroulant par catégorie, localisé dans les 5 langues (`fr`, `en`, `es`, `de`, `it`).
 
 ---
 
 ## 👾 Fonctionnalités & commandes
 
-### 📚 Anecdotes
+### 📚 Groupe `/anecdote`
 
 | Commande | Description | Permissions |
 |---|---|---|
-| `/setup <channel> [role]` | Configure un salon pour recevoir les anecdotes (mention de rôle optionnelle) | Admin |
-| `/remove <channel>` | Retire un salon de la configuration des anecdotes | Admin |
-| `/list` | Liste les salons d'anecdotes configurés sur le serveur | Admin |
-| `/stats` | Affiche les statistiques d'envoi (serveur et global) | Admin |
-| `/anecdote-history` | Affiche l'historique paginé des anecdotes envoyées et leurs votes | Admin |
-| `/send-anecdote` | Envoie immédiatement une anecdote dans les salons configurés | Propriétaire (`OWNER_ID`) |
-| `/anecdote-about <sujet>` | Génère une anecdote sur un sujet précis (`USER_APP`) | Tous |
+| `/anecdote about <sujet>` | Génère une anecdote sur un sujet précis (`USER_APP`) | Tous |
+| `/anecdote setup <channel> [role]` | Configure un salon pour recevoir les anecdotes (vérifie `SendMessages`/`EmbedLinks`) | Admin |
+| `/anecdote remove <channel>` | Retire un salon de la configuration des anecdotes | Admin |
+| `/anecdote list` | Liste les salons d'anecdotes configurés sur le serveur | Admin |
+| `/anecdote stats` | Affiche les statistiques d'envoi (serveur et global) | Admin |
+| `/anecdote history` | Affiche l'historique paginé des anecdotes et leurs votes | Admin |
+| `/anecdote send` | Envoie immédiatement une anecdote dans les salons configurés | Propriétaire (`OWNER_ID`) |
 
-### 🧠 Quiz
-
-| Commande | Description | Permissions |
-|---|---|---|
-| `/quiz` | Lance un quiz tech interactif (`USER_APP`) | Tous |
-| `/quiz-hour-add <hour>` | Ajoute une heure d'envoi automatique de quiz (0-23) | Admin |
-| `/quiz-hour-remove <hour>` | Retire une heure d'envoi automatique de quiz | Admin |
-
-### 📰 News tech
+### 🧠 Groupe `/quiz`
 
 | Commande | Description | Permissions |
 |---|---|---|
-| `/news-setup <channel> [role]` | Configure un salon pour recevoir les news quotidiennes | Admin |
-| `/news-remove <channel>` | Retire un salon de la configuration des news | Admin |
-| `/news-list` | Liste les salons de news configurés | Admin |
-| `/newshour-add <hour>` | Ajoute une heure d'envoi quotidien des news (0-23) | Admin |
-| `/newshour-remove <hour>` | Retire une heure d'envoi quotidien des news | Admin |
-| `/news` | Envoie immédiatement le digest de news | Admin |
+| `/quiz play [theme] [difficulte]` | Lance un quiz interactif (`facile`, `moyen`, `difficile` ; `USER_APP`) | Tous |
+| `/quiz setup <channel> [role]` | Configure un salon dédié aux quiz programmés (vérifie `SendMessages`/`EmbedLinks`) | Admin |
+| `/quiz remove <channel>` | Retire un salon dédié de la configuration des quiz | Admin |
+| `/quiz list` | Liste les salons dédiés (fallback sur les salons d'anecdotes si vide) | Admin |
+| `/quiz hour-add <hour>` | Ajoute une heure d'envoi automatique de quiz (0-23) | Admin |
+| `/quiz hour-remove <hour>` | Retire une heure d'envoi automatique de quiz | Admin |
 
-En cas d'indisponibilité de toutes les sources, l'envoi est retenté 30 minutes plus tard (jusqu'à 3 tentatives par créneau). Une même URL n'est pas republiée sur un même serveur pendant 7 jours.
-
-### 🏆 Progression & classements
-
-| Commande | Description | Permissions |
-|---|---|---|
-| `/level [membre]` | Affiche le niveau, l'XP et le score quiz d'un membre | Tous |
-| `/leaderboard` | Classement XP du serveur | Tous |
-| `/quiz-leaderboard` | Classement des bonnes réponses au quiz | Tous |
-
-### 🌍 Traduction
-
-| Fonctionnalité | Description | Permissions |
-|---|---|---|
-| Réaction drapeau | Traduit automatiquement un message texte ou un embed (anecdote, quiz, news) | Tous (si activé) |
-| Menu contextuel **`Traduire`** | Traduit le message ou l'embed ciblé en **éphémère** dans la langue du serveur (ou la locale utilisateur hors serveur) (`USER_APP`) | Tous |
-| `/translation <enabled>` | Active ou désactive la traduction automatique par réaction drapeau sur le serveur | Admin |
-
-### ⚙️ Configuration par serveur
-
-| Commande | Description | Permissions |
-|---|---|---|
-| `/hour-add <hour>` | Ajoute une heure d'envoi des anecdotes (0-23) | Admin |
-| `/hour-remove <hour>` | Retire une heure d'envoi des anecdotes | Admin |
-| `/timezone <timezone>` | Définit le fuseau horaire IANA (avec autocomplétion, ex. `Europe/Paris`) | Admin |
-| `/language <code>` | Définit la langue du bot et des contenus (`fr`, `en`, `es`, `de`, `it`) | Admin |
-| `/theme-add <theme>` | Ajoute un thème (`langages`, `entreprises`, `personnalites`, `jeux-video`, `securite`, `hardware`, `web`, `ia`, `histoire`) | Admin |
-| `/theme-remove <theme>` | Retire un thème actif | Admin |
-| `/schedule` | Affiche le résumé complet de la configuration (heures, fuseau, langue, thèmes, quiz, news, traduction auto) | Admin |
-
-Par défaut (sans configuration) : anecdotes à **8h** et **20h**, fuseau **`Europe/Paris`**, langue **`fr`**, tous les thèmes, traduction par drapeau **activée**.
-
-### 🔧 Utilitaire
+### 📰 Groupe `/news` (Admin)
 
 | Commande | Description |
 |---|---|
-| `/ping` | Vérifie la latence du bot et de l'API Discord |
+| `/news setup <channel> [role]` | Configure un salon pour recevoir les news quotidiennes (vérifie `SendMessages`/`EmbedLinks`) |
+| `/news remove <channel>` | Retire un salon de la configuration des news |
+| `/news list` | Liste les salons de news configurés |
+| `/news hour-add <hour>` | Ajoute une heure d'envoi quotidien des news (0-23) |
+| `/news hour-remove <hour>` | Retire une heure d'envoi quotidien des news |
+| `/news send` | Envoie immédiatement le digest de news |
+| `/news feed-add <url> [name]` | Ajoute un flux RSS personnalisé (validation anti-SSRF stricte, max 10 par serveur) |
+| `/news feed-remove <url>` | Retire un flux RSS personnalisé |
+| `/news feed-list` | Liste les flux RSS personnalisés du serveur |
+
+### ⚙️ Groupe `/config` (Admin)
+
+| Commande | Description |
+|---|---|
+| `/config schedule` | Affiche le résumé complet de la configuration (heures, fuseau, langue, thèmes, quiz, news, traduction auto) |
+| `/config hour-add <hour>` | Ajoute une heure d'envoi des anecdotes (0-23) |
+| `/config hour-remove <hour>` | Retire une heure d'envoi des anecdotes |
+| `/config timezone <timezone>` | Définit le fuseau horaire IANA (avec autocomplétion, ex. `Europe/Paris`) |
+| `/config language <code>` | Définit la langue du bot et des contenus (`fr`, `en`, `es`, `de`, `it`) |
+| `/config theme-add <theme>` | Ajoute un thème (`langages`, `entreprises`, `personnalites`, `jeux-video`, `securite`, `hardware`, `web`, `ia`, `histoire`) |
+| `/config theme-remove <theme>` | Retire un thème actif |
+| `/config translation <enabled>` | Active ou désactive la traduction automatique par réaction drapeau |
+| `/config level-role add <level> <role>` | Associe un rôle Discord automatique à un niveau (1-100) |
+| `/config level-role remove <level>` | Retire le rôle automatique d'un niveau |
+| `/config level-role list` | Liste les rôles automatiques configurés |
+
+Par défaut (sans configuration) : anecdotes à **8h** et **20h**, fuseau **`Europe/Paris`**, langue **`fr`**, tous les thèmes, traduction par drapeau **activée**.
+
+### 🏆 Progression, traduction & utilitaires
+
+| Commande / Interaction | Description | Permissions |
+|---|---|---|
+| `/level [membre]` | Niveau, XP, barre de progression visuelle, rang serveur, stats quiz et séries (actuelle / record) | Tous |
+| `/leaderboard` | Classement XP du serveur | Tous |
+| `/quiz-leaderboard` | Classement des bonnes réponses au quiz | Tous |
+| `/help` | Aide interactive avec menu déroulant par catégorie (`USER_APP`) | Tous |
+| `/ping` | Vérifie la latence du bot et de l'API Discord | Tous |
+| Menu contextuel **`Traduire`** | Traduit le message ou l'embed ciblé en **éphémère** (`USER_APP`) | Tous |
+| Réaction drapeau | Traduit automatiquement un message texte ou un embed (si activé) | Tous |
 
 ---
 
@@ -145,8 +143,13 @@ communitea-bot/
 │   │   └── index.ts
 │   ├── controllers/
 │   │   ├── AnecdoteController.ts
+│   │   ├── ConfigController.ts
+│   │   ├── HelpController.ts
+│   │   ├── LevelController.ts
 │   │   ├── NewsController.ts
-│   │   └── PingController.ts
+│   │   ├── PingController.ts
+│   │   ├── QuizController.ts
+│   │   └── controllerUtils.ts
 │   ├── i18n/
 │   │   ├── index.ts
 │   │   └── locales/ (fr, en, es, de, it)
@@ -157,13 +160,16 @@ communitea-bot/
 │   └── services/
 │       ├── AnecdoteService.ts
 │       ├── GeminiService.ts
+│       ├── GuildNewsFeedService.ts
 │       ├── GuildSettingsService.ts
+│       ├── LevelRoleService.ts
 │       ├── LevelService.ts
 │       ├── LoggerService.ts
 │       ├── NewsService.ts
 │       ├── NewsSourceService.ts
 │       ├── QuizService.ts
 │       ├── TranslationService.ts
+│       ├── channelUtils.ts
 │       ├── flagLanguages.ts
 │       ├── jsonRepair.ts
 │       ├── newsEmbed.ts
@@ -175,7 +181,8 @@ communitea-bot/
 │       ├── rssParser.ts
 │       ├── techTopics.ts
 │       ├── timezoneUtils.ts
-│       └── translationText.ts
+│       ├── translationText.ts
+│       └── urlSafety.ts
 └── tests/
     ├── controllers/
     ├── helpers/
@@ -251,13 +258,22 @@ docker-compose up -d
 - Envoyer des messages
 - Intégrer des liens (embeds)
 - Ajouter des réactions
+- Gérer les rôles *(pour `/config level-role`)*
 - Utiliser les commandes d'application (slash & menus contextuels)
+
+### Sécurité des flux RSS personnalisés (anti-SSRF)
+
+Avant tout ajout (`/news feed-add`) et avant chaque requête ou redirection HTTP (`maxRedirects: 0`, jusqu'à 3 sauts), l'URL est validée par `urlSafety.ts` :
+- Protocoles `http` / `https` uniquement, sans identifiants embarqués.
+- Blocage des hostnames locaux/internes (`localhost`, `*.local`, `*.internal`, `metadata.google.internal`).
+- Résolution DNS et blocage de toute IP loopback, privée, link-local, metadata cloud, multicast ou réservée (IPv4 et IPv6, y compris `::ffff:0:0/96`).
+- Timeout de 8 s et taille maximale de réponse de 2 Mio.
 
 ### 🧪 Tests
 
 Le projet utilise [Vitest](https://vitest.dev/) avec deux projets de tests :
 
-- **unit** : logique pure sans I/O (`tests/unit/`) et contrôleurs mockés (`tests/controllers/`).
+- **unit** : logique pure sans I/O (`tests/unit/`), structure des commandes discordx et contrôleurs mockés (`tests/controllers/`).
 - **integration** : services Prisma exécutés contre un PostgreSQL jetable via [Testcontainers](https://testcontainers.com/) (Docker requis).
 
 ```bash
@@ -273,25 +289,12 @@ npm run test:coverage      # rapport de couverture
 
 ## 📌 Feuille de route
 
-### Implémenté
+### Implémenté (Lots 1, 2 et 3)
 
-- [X] Anecdotes quotidiennes IA (Gemini) + fallback Wikipedia + votes + récap hebdomadaire
-- [X] Quiz interactifs (manuels et programmés) avec mémoire anti-répétition
-- [X] News tech quotidiennes (cascade RSS → Gemini Search → Gemini, retry 30 min, anti-doublon 7 jours)
-- [X] Progression XP, niveaux et classements serveur (`/level`, `/leaderboard`, `/quiz-leaderboard`)
-- [X] Traduction multilingue (drapeaux texte/embeds, toggle serveur `/translation`, menu contextuel éphémère `Traduire`)
-- [X] Autocomplétion sur `/timezone`
-- [X] Support multi-serveurs et i18n complète (`fr`, `en`, `es`, `de`, `it`)
-- [X] Plafond sur l'historique injecté dans les prompts Gemini (`MAX_PROMPT_HISTORY = 150`)
-- [X] Arrêt propre (`SIGINT` / `SIGTERM` : tâches cron, client Discord, Prisma)
-- [X] Base PostgreSQL via Prisma + migrations SQL
-- [X] Tests unitaires, contrôleurs et d'intégration (Vitest + Testcontainers) + CI GitHub Actions
-- [X] Déploiement Docker
-
-### À venir
-
-- [ ] **Lot 2** : Persistance des quiz en base (`ActiveQuiz` / `QuizAnswer`), salon dédié aux quiz, options `theme`/`difficulte` sur `/quiz`, vérification permissions & purge DB
-- [ ] **Lot 3** : Refonte des commandes en `@SlashGroup`, `/help` interactif, rôles automatiques par niveau, streaks & barre de progression, flux RSS personnalisés par serveur
+- [X] **Lot 1** : Autocomplétion `/timezone`, traduction sur embeds + toggle serveur + menu contextuel éphémère `Traduire`, plafond `MAX_PROMPT_HISTORY = 150` sur Gemini, retrait `gemini-1.5-flash`, arrêt propre `SIGINT`/`SIGTERM`, nettoyage du code mort et parité i18n 5 locales.
+- [X] **Lot 2** : Persistance des quiz en base (`ActiveQuiz`/`QuizAnswer`), clôture automatique avec stats, salon dédié `QuizChannel`, options `theme`/`difficulte` sur `/quiz`, vérification des permissions salon, nettoyage auto sur erreur `10003` et purge DB quotidienne.
+- [X] **Lot 3** : Refonte des commandes en `@SlashGroup` (`/anecdote`, `/quiz`, `/news`, `/config`) et découpage des contrôleurs, `/help` interactif multilingue, rôles automatiques par niveau (`/config level-role`), séries (streaks) et barre de progression/rang dans `/level`, flux RSS personnalisés par serveur avec protection anti-SSRF.
+- [X] Base PostgreSQL via Prisma + migrations SQL, tests unitaires/contrôleurs/intégration (Vitest + Testcontainers) et déploiement Docker.
 
 ---
 

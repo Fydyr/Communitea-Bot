@@ -66,4 +66,37 @@ describe("LevelService leaderboards", () => {
     const board = await LevelService.quizLeaderboard("g1", 10);
     expect(board.map((e) => e.userId)).toEqual(["correct"]);
   });
+
+  it("calcule le rang XP sur le serveur", async () => {
+    await LevelService.award("g-rank", "u1", "quiz", "m1", { correct: true });
+    await LevelService.award("g-rank", "u2", "quiz", "m2", { correct: true });
+    await LevelService.award("g-rank", "u2", "quiz", "m3", { correct: true });
+
+    expect(await LevelService.getRank("g-rank", "u2")).toEqual({ rank: 1, total: 2 });
+    expect(await LevelService.getRank("g-rank", "u1")).toEqual({ rank: 2, total: 2 });
+    expect(await LevelService.getRank("g-rank", "absent")).toEqual({ rank: null, total: 2 });
+  });
+});
+
+describe("LevelService — streaks quiz", () => {
+  it("incrémente la série, réinitialise currentStreak sur erreur et préserve bestStreak et les votes", async () => {
+    await LevelService.award("g-streak", "u1", "quiz", "q1", { correct: true });
+    const s2 = await LevelService.award("g-streak", "u1", "quiz", "q2", { correct: true });
+    expect(s2?.currentStreak).toBe(2);
+    expect(s2?.bestStreak).toBe(2);
+
+    // Un vote ne doit pas casser la série.
+    const afterVote = await LevelService.award("g-streak", "u1", "vote", "v1");
+    expect(afterVote?.currentStreak).toBe(2);
+    expect(afterVote?.bestStreak).toBe(2);
+
+    // Une mauvaise réponse remet currentStreak à 0 mais conserve bestStreak.
+    const afterWrong = await LevelService.award("g-streak", "u1", "quiz", "q3", { correct: false });
+    expect(afterWrong?.currentStreak).toBe(0);
+    expect(afterWrong?.bestStreak).toBe(2);
+
+    const stats = await LevelService.getStats("g-streak", "u1");
+    expect(stats.currentStreak).toBe(0);
+    expect(stats.bestStreak).toBe(2);
+  });
 });

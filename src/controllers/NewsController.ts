@@ -1,4 +1,4 @@
-import { Discord, Slash, SlashOption } from "discordx";
+import { Discord, Slash, SlashGroup, SlashOption } from "discordx";
 import {
   CommandInteraction,
   PermissionFlagsBits,
@@ -10,30 +10,26 @@ import {
   ApplicationCommandOptionType,
 } from "discord.js";
 import { NewsService } from "../services/NewsService";
+import { GuildNewsFeedService } from "../services/GuildNewsFeedService";
 import { LoggerService } from "../services/LoggerService";
-import { GuildSettingsService, DEFAULT_LANGUAGE, type Language } from "../services/GuildSettingsService";
+import { GuildSettingsService } from "../services/GuildSettingsService";
 import { getMissingChannelPermissions } from "../services/channelUtils";
 import { t } from "../i18n";
 import { prisma } from "../lib/prisma";
-
-/** Récupère la langue d'un serveur (ou le français par défaut hors serveur). */
-async function langOf(guildId: string | null): Promise<Language> {
-  return guildId ? GuildSettingsService.getLanguage(guildId) : DEFAULT_LANGUAGE;
-}
-
-/** Formate une liste d'heures pour l'affichage selon la langue. */
-function formatHours(hours: number[], lang: Language): string {
-  const fmt = lang === "fr" ? (h: number) => `${h}h` : (h: number) => `${h}:00`;
-  return hours.map(fmt).join(", ");
-}
+import { formatHours, langOf } from "./controllerUtils";
 
 @Discord()
+@SlashGroup({
+  name: "news",
+  description: "Actualités tech quotidiennes et flux RSS",
+  defaultMemberPermissions: PermissionFlagsBits.Administrator,
+})
 export class NewsController {
   @Slash({
-    name: "news-setup",
+    name: "setup",
     description: "Configure le salon qui recevra les news quotidiennes",
-    defaultMemberPermissions: PermissionFlagsBits.Administrator,
   })
+  @SlashGroup("news")
   async setupNews(
     @SlashOption({
       name: "channel",
@@ -96,10 +92,10 @@ export class NewsController {
   }
 
   @Slash({
-    name: "news-remove",
+    name: "remove",
     description: "Retire un salon de la configuration des news",
-    defaultMemberPermissions: PermissionFlagsBits.Administrator,
   })
+  @SlashGroup("news")
   async removeNews(
     @SlashOption({
       name: "channel",
@@ -137,10 +133,10 @@ export class NewsController {
   }
 
   @Slash({
-    name: "news-list",
+    name: "list",
     description: "Liste les salons configurés pour les news sur ce serveur",
-    defaultMemberPermissions: PermissionFlagsBits.Administrator,
   })
+  @SlashGroup("news")
   async listNews(interaction: CommandInteraction): Promise<void> {
     await interaction.deferReply({ flags: 64 });
     const lang = await langOf(interaction.guildId);
@@ -177,10 +173,10 @@ export class NewsController {
   }
 
   @Slash({
-    name: "newshour-add",
+    name: "hour-add",
     description: "Ajoute une heure d'envoi quotidien des news (0-23)",
-    defaultMemberPermissions: PermissionFlagsBits.Administrator,
   })
+  @SlashGroup("news")
   async addNewsHour(
     @SlashOption({
       name: "hour",
@@ -225,10 +221,10 @@ export class NewsController {
   }
 
   @Slash({
-    name: "newshour-remove",
+    name: "hour-remove",
     description: "Retire une heure d'envoi quotidien des news (0-23)",
-    defaultMemberPermissions: PermissionFlagsBits.Administrator,
   })
+  @SlashGroup("news")
   async removeNewsHour(
     @SlashOption({
       name: "hour",
@@ -272,10 +268,10 @@ export class NewsController {
   }
 
   @Slash({
-    name: "news",
+    name: "send",
     description: "Envoie immédiatement le digest de news dans les salons configurés",
-    defaultMemberPermissions: PermissionFlagsBits.Administrator,
   })
+  @SlashGroup("news")
   async sendNews(interaction: CommandInteraction): Promise<void> {
     await interaction.deferReply({ flags: 64 });
     const lang = await langOf(interaction.guildId);
@@ -286,11 +282,6 @@ export class NewsController {
         return;
       }
 
-      // `sendDigestToGuild` renvoie une liste vide aussi bien quand aucun
-      // salon n'est configuré que quand le sourcing a échoué. On distingue
-      // ici les deux cas : sans cette vérification, un admin qui n'a jamais
-      // lancé `/news-setup` se voit répondre « réessaie plus tard » alors
-      // qu'aucune attente ne réglera son problème.
       const configured = await prisma.newsChannel.count({ where: { guildId: interaction.guildId } });
 
       if (configured === 0) {
@@ -310,6 +301,133 @@ export class NewsController {
       );
     } catch (error) {
       await LoggerService.error(`Erreur lors de l'envoi manuel des news: ${error}`);
+      await interaction.editReply(t(lang, "common.error"));
+    }
+  }
+
+  @Slash({
+    name: "feed-add",
+    description: "Ajoute un flux RSS personnalisé pour ce serveur",
+  })
+  @SlashGroup("news")
+  async addFeed(
+    @SlashOption({
+      name: "url",
+      description: "URL publique http(s) du flux RSS ou Atom",
+      required: true,
+      type: ApplicationCommandOptionType.String,
+    })
+    url: string,
+    @SlashOption({
+      name: "name",
+      description: "Nom d'affichage de la source (optionnel)",
+      required: false,
+      type: ApplicationCommandOptionType.String,
+    })
+    name: string | null,
+    interaction: CommandInteraction
+  ): Promise<void> {
+    await interaction.deferReply({ flags: 64 });
+    const lang = await langOf(interaction.guildId);
+
+    try {
+      if (!interaction.guildId) {
+        await interaction.editReply(t(lang, "common.notInGuild"));
+        return;
+      }
+
+      const result = await GuildNewsFeedService.add(interaction.guildId, url, name);
+
+      switch (result.status) {
+        case "invalid-url":
+          await interaction.editReply(t(lang, "newsFeed.invalidUrl"));
+          return;
+        case "exists":
+          await interaction.editReply(t(lang, "newsFeed.exists"));
+          return;
+        case "limit-reached":
+          await interaction.editReply(t(lang, "newsFeed.limitReached", { max: result.max }));
+          return;
+        case "added":
+          await interaction.editReply(t(lang, "newsFeed.added", { url: result.url }));
+          await LoggerService.info(`Flux RSS personnalisé ajouté (${result.url}) pour ${interaction.guildId}`);
+          return;
+      }
+    } catch (error) {
+      await LoggerService.error(`Erreur /news feed-add: ${error}`);
+      await interaction.editReply(t(lang, "common.error"));
+    }
+  }
+
+  @Slash({
+    name: "feed-remove",
+    description: "Retire un flux RSS personnalisé de ce serveur",
+  })
+  @SlashGroup("news")
+  async removeFeed(
+    @SlashOption({
+      name: "url",
+      description: "URL du flux RSS à retirer",
+      required: true,
+      type: ApplicationCommandOptionType.String,
+    })
+    url: string,
+    interaction: CommandInteraction
+  ): Promise<void> {
+    await interaction.deferReply({ flags: 64 });
+    const lang = await langOf(interaction.guildId);
+
+    try {
+      if (!interaction.guildId) {
+        await interaction.editReply(t(lang, "common.notInGuild"));
+        return;
+      }
+
+      const removed = await GuildNewsFeedService.remove(interaction.guildId, url);
+      if (removed) {
+        await interaction.editReply(t(lang, "newsFeed.removed", { url: url.trim() }));
+      } else {
+        await interaction.editReply(t(lang, "newsFeed.notFound", { url: url.trim() }));
+      }
+    } catch (error) {
+      await LoggerService.error(`Erreur /news feed-remove: ${error}`);
+      await interaction.editReply(t(lang, "common.error"));
+    }
+  }
+
+  @Slash({
+    name: "feed-list",
+    description: "Liste les flux RSS personnalisés configurés sur ce serveur",
+  })
+  @SlashGroup("news")
+  async listFeeds(interaction: CommandInteraction): Promise<void> {
+    await interaction.deferReply({ flags: 64 });
+    const lang = await langOf(interaction.guildId);
+
+    try {
+      if (!interaction.guildId) {
+        await interaction.editReply(t(lang, "common.notInGuild"));
+        return;
+      }
+
+      const feeds = await GuildNewsFeedService.list(interaction.guildId);
+      if (feeds.length === 0) {
+        await interaction.editReply(t(lang, "newsFeed.listEmpty"));
+        return;
+      }
+
+      const embed = new EmbedBuilder()
+        .setTitle(t(lang, "newsFeed.listTitle"))
+        .setColor(0x5865F2)
+        .setDescription(
+          feeds.map((f) => (f.name ? `• **${f.name}** — <${f.url}>` : `• <${f.url}>`)).join("\n")
+        )
+        .setFooter({ text: t(lang, "newsFeed.listFooter", { count: feeds.length }) })
+        .setTimestamp();
+
+      await interaction.editReply({ embeds: [embed] });
+    } catch (error) {
+      await LoggerService.error(`Erreur /news feed-list: ${error}`);
       await interaction.editReply(t(lang, "common.error"));
     }
   }

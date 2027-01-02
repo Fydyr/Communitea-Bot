@@ -19,6 +19,8 @@ const TABLES = [
   "QuizAnswer",
   "ActiveQuiz",
   "QuizChannel",
+  "LevelRole",
+  "GuildNewsFeed",
 ];
 
 declare global {

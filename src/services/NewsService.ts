@@ -77,8 +77,19 @@ export class NewsService {
 
     const settings = await GuildSettingsService.get(guildId);
     const sentUrls = await this.recentUrls(guildId, now);
+    const customFeeds = await prisma.guildNewsFeed.findMany({
+      where: { guildId },
+      select: { url: true, name: true },
+      orderBy: { createdAt: "asc" },
+    });
 
-    const digest = await NewsSourceService.buildDigest(settings.language, settings.themes, sentUrls, now);
+    const digest = await NewsSourceService.buildDigest(
+      settings.language,
+      settings.themes,
+      sentUrls,
+      now,
+      customFeeds
+    );
 
     if (!digest) {
       return [];

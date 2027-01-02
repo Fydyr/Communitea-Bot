@@ -78,14 +78,16 @@ model AnecdoteVote {
 }
 
 model UserStats {
-  id           String   @id @default(cuid())
-  guildId      String
-  userId       String
-  xp           Int      @default(0)
-  level        Int      @default(0)
-  quizAnswered Int      @default(0)
-  quizCorrect  Int      @default(0)
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  guildId       String
+  userId        String
+  xp            Int      @default(0)
+  level         Int      @default(0)
+  quizAnswered  Int      @default(0)
+  quizCorrect   Int      @default(0)
+  currentStreak Int      @default(0)
+  bestStreak    Int      @default(0)
+  updatedAt     DateTime @updatedAt
 
   @@unique([guildId, userId])
   @@index([guildId])
@@ -182,5 +184,28 @@ model QuizChannel {
   updatedAt DateTime @updatedAt
 
   @@unique([guildId, channelId])
+  @@index([guildId])
+}
+
+model LevelRole {
+  id        String   @id @default(cuid())
+  guildId   String
+  level     Int
+  roleId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, level])
+  @@index([guildId])
+}
+
+model GuildNewsFeed {
+  id        String   @id @default(cuid())
+  guildId   String
+  url       String
+  name      String?
+  createdAt DateTime @default(now())
+
+  @@unique([guildId, url])
   @@index([guildId])
 }

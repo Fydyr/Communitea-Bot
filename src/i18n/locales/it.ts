@@ -2,6 +2,7 @@ import type { MessageKey } from "./fr";
 
 export const it: Record<MessageKey, string> = {
   "common.notInGuild": "❌ Questo comando deve essere usato in un server.",
+  "common.noPermission": "❌ Devi essere amministratore per usare questo comando.",
   "common.error": "❌ Si è verificato un errore.",
 
   "setup.updated": "✅ Configurazione aggiornata per <#{channel}>{roleSuffix}.",
@@ -13,12 +14,12 @@ export const it: Record<MessageKey, string> = {
   "remove.notConfigured": "⚠️ Il canale <#{channel}> non era configurato per gli aneddoti.",
   "remove.error": "❌ Si è verificato un errore durante la rimozione della configurazione.",
 
-  "list.empty": "📭 Nessun canale è configurato per gli aneddoti su questo server.\nUsa `/setup` per configurarne uno.",
+  "list.empty": "📭 Nessun canale è configurato per gli aneddoti su questo server.\nUsa `/anecdote setup` per configurarne uno.",
   "list.title": "📚 Canali degli aneddoti configurati",
   "list.footer": "{count} canale/i configurato/i",
 
   "send.noPermission": "❌ Non hai il permesso di usare questo comando.",
-  "send.noChannel": "❌ Nessun canale è configurato per gli aneddoti su questo server.\nUsa `/setup` per configurarne uno.",
+  "send.noChannel": "❌ Nessun canale è configurato per gli aneddoti su questo server.\nUsa `/anecdote setup` per configurarne uno.",
   "send.success": "✅ Aneddoto inviato in: {channels}",
   "send.error": "❌ Errore durante l'invio dell'aneddoto. Controlla i log.",
 
@@ -100,7 +101,7 @@ export const it: Record<MessageKey, string> = {
   "quizSetup.error": "❌ Si è verificato un errore durante la configurazione dei quiz.",
   "quizRemove.success": "✅ Il canale <#{channel}> non riceverà più quiz dedicati.",
   "quizRemove.notConfigured": "⚠️ Il canale <#{channel}> non era configurato per i quiz.",
-  "quizList.empty": "📭 Nessun canale dedicato è configurato per i quiz (i canali degli aneddoti vengono usati per impostazione predefinita).\nUsa `/quiz-setup` per configurarne uno.",
+  "quizList.empty": "📭 Nessun canale dedicato è configurato per i quiz (i canali degli aneddoti vengono usati per impostazione predefinita).\nUsa `/quiz setup` per configurarne uno.",
   "quizList.title": "🧠 Canali quiz configurati",
   "quizList.footer": "{count} canale/i configurato/i",
 
@@ -121,7 +122,22 @@ export const it: Record<MessageKey, string> = {
   "level.level": "🏆 Livello",
   "level.xp": "✨ XP",
   "level.quiz": "🧠 Quiz (corrette / risposte)",
+  "level.progress": "📈 Progresso",
+  "level.rank": "🥇 Posizione",
+  "level.rankValue": "#{rank} / {total}",
+  "level.unranked": "Non classificato",
+  "level.streak": "🔥 Serie (attuale / record)",
+  "level.streakValue": "{current} (record: {best})",
   "level.notInGuild": "❌ I livelli sono disponibili solo in un server.",
+
+  "levelRole.added": "✅ Il ruolo <@&{role}> verrà assegnato automaticamente al livello **{level}**.",
+  "levelRole.removed": "✅ Il ruolo automatico per il livello **{level}** è stato rimosso.",
+  "levelRole.notFound": "⚠️ Nessun ruolo automatico configurato per il livello **{level}**.",
+  "levelRole.invalidLevel": "❌ Il livello deve essere un numero intero tra 1 e 100.",
+  "levelRole.listEmpty": "📭 Nessun ruolo automatico per livello configurato su questo server.",
+  "levelRole.listTitle": "🏅 Ruoli automatici per livello",
+  "levelRole.listLine": "• Livello **{level}** → <@&{role}>",
+  "levelRole.listFooter": "{count} ruolo/i configurato/i",
 
   "leaderboard.xpTitle": "🏆 Classifica XP",
   "leaderboard.quizTitle": "🧠 Classifica Quiz",
@@ -140,7 +156,7 @@ export const it: Record<MessageKey, string> = {
   "newsRemove.success": "✅ Il canale <#{channel}> non riceverà più news.",
   "newsRemove.notConfigured": "⚠️ Il canale <#{channel}> non era configurato per le news.",
 
-  "newsList.empty": "📭 Nessun canale è configurato per le news su questo server.\nUsa `/news-setup` per configurarne uno.",
+  "newsList.empty": "📭 Nessun canale è configurato per le news su questo server.\nUsa `/news setup` per configurarne uno.",
   "newsList.title": "📰 Canali di news configurati",
   "newsList.footer": "{count} canale/i configurato/i",
 
@@ -155,8 +171,40 @@ export const it: Record<MessageKey, string> = {
   "news.degraded": "⚠️ Riassunti automatici non disponibili: vengono mostrati solo titoli e link.",
   "news.unverified": "⚠️ Generato senza ricerca web: verifica le fonti prima di condividere.",
   "news.failed": "❌ Impossibile recuperare le news. Riprova più tardi.",
-  "news.noChannel": "❌ Nessun canale è configurato per le news su questo server.\nUsa `/news-setup` per configurarne uno.",
+  "news.noChannel": "❌ Nessun canale è configurato per le news su questo server.\nUsa `/news setup` per configurarne uno.",
   "news.success": "✅ News inviate in: {channels}",
+
+  "newsFeed.added": "✅ Feed RSS aggiunto: <{url}>",
+  "newsFeed.exists": "⚠️ Questo feed RSS è già configurato su questo server.",
+  "newsFeed.limitReached": "❌ Limite raggiunto: massimo {max} feed personalizzati per server.",
+  "newsFeed.invalidUrl": "❌ URL del feed RSS rifiutato (sono consentiti solo URL pubblici `http`/`https`).",
+  "newsFeed.removed": "✅ Feed RSS rimosso: <{url}>",
+  "newsFeed.notFound": "⚠️ Questo feed RSS non è configurato su questo server.",
+  "newsFeed.listEmpty": "📭 Nessun feed RSS personalizzato configurato (vengono usati quelli predefiniti).",
+  "newsFeed.listTitle": "📡 Feed RSS personalizzati",
+  "newsFeed.listFooter": "{count} feed configurato/i",
+
+  "help.title": "📖 Aiuto — Communitea-Bot",
+  "help.intro": "Seleziona una categoria qui sotto per esplorare i comandi disponibili.",
+  "help.placeholder": "Scegli una categoria...",
+  "help.cat.anecdotes.label": "Aneddoti",
+  "help.cat.anecdotes.desc": "Aneddoti tech giornalieri e su richiesta",
+  "help.cat.anecdotes.body": "• `/anecdote about <sujet>` — Genera un aneddoto su un argomento\n• `/anecdote setup <channel> [role]` — Configura un canale (Admin)\n• `/anecdote remove <channel>` — Rimuove un canale (Admin)\n• `/anecdote list` — Elenca i canali configurati (Admin)\n• `/anecdote stats` — Statistiche di invio (Admin)\n• `/anecdote history` — Cronologia paginata e voti (Admin)\n• `/anecdote send` — Invio manuale immediato (Proprietario)",
+  "help.cat.quiz.label": "Quiz",
+  "help.cat.quiz.desc": "Quiz interattivi, temi e difficoltà",
+  "help.cat.quiz.body": "• `/quiz play [theme] [difficulte]` — Avvia un quiz interattivo\n• `/quiz setup <channel> [role]` — Configura un canale dedicato (Admin)\n• `/quiz remove <channel>` — Rimuove un canale dedicato (Admin)\n• `/quiz list` — Elenca i canali dedicati (Admin)\n• `/quiz hour-add <hour>` — Aggiunge un orario programmato (Admin)\n• `/quiz hour-remove <hour>` — Rimuove un orario programmato (Admin)",
+  "help.cat.news.label": "News tech",
+  "help.cat.news.desc": "Digest giornaliero e feed RSS personalizzati",
+  "help.cat.news.body": "• `/news setup <channel> [role]` — Configura un canale news (Admin)\n• `/news remove <channel>` — Rimuove un canale news (Admin)\n• `/news list` — Elenca i canali news (Admin)\n• `/news hour-add <hour>` / `hour-remove <hour>` — Pianificazione (Admin)\n• `/news send` — Invia subito un digest (Admin)\n• `/news feed-add <url> [name]` — Aggiunge un feed RSS personalizzato (Admin)\n• `/news feed-remove <url>` / `feed-list` — Gestisce i feed (Admin)",
+  "help.cat.progression.label": "Progressione",
+  "help.cat.progression.desc": "XP, livelli, serie e classifiche",
+  "help.cat.progression.body": "• `/level [membre]` — Livello, barra di progresso, posizione e serie\n• `/leaderboard` — Classifica XP del server\n• `/quiz-leaderboard` — Classifica delle risposte corrette\n• `/config level-role add|remove|list` — Ruoli automatici per livello (Admin)",
+  "help.cat.translation.label": "Traduzione",
+  "help.cat.translation.desc": "Bandiere automatiche e menu contestuale",
+  "help.cat.translation.body": "• **Reazione bandiera** — Traduce un messaggio di testo o embed\n• **Menu contestuale `Traduire`** — Risposta effimera privata (clic destro → Apps)\n• `/config translation <enabled>` — Attiva/disattiva bandiere (Admin)",
+  "help.cat.config.label": "Configurazione",
+  "help.cat.config.desc": "Orari, fuso orario, lingua, temi e ruoli",
+  "help.cat.config.body": "• `/config schedule` — Riepilogo della configurazione del server\n• `/config hour-add <hour>` / `hour-remove <hour>` — Orari aneddoti\n• `/config timezone <timezone>` — Fuso orario IANA (autocompletamento)\n• `/config language <code>` — Lingua (`fr`, `en`, `es`, `de`, `it`)\n• `/config theme-add <theme>` / `theme-remove <theme>` — Temi attivi\n• `/config translation <enabled>` — Traduzione tramite bandiera\n• `/config level-role add|remove|list` — Ruoli per livello",
 
   "schedule.newsHours": "📰 News programmate",
 };

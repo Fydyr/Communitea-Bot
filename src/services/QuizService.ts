@@ -14,6 +14,7 @@ import { DEFAULT_LANGUAGE, GuildSettingsService, type Language, type Theme } fro
 import { AnecdoteService } from "./AnecdoteService";
 import { GeminiService, type QuizData } from "./GeminiService";
 import { LevelService } from "./LevelService";
+import { LevelRoleService } from "./LevelRoleService";
 import { LoggerService } from "./LoggerService";
 import {
   DEFAULT_QUIZ_DIFFICULTY,
@@ -230,15 +231,17 @@ export class QuizService {
           correct,
           difficulty,
         });
-        if (
-          award?.leveledUp &&
-          interaction.channel &&
-          typeof (interaction.channel as { send?: unknown }).send === "function" &&
-          !interaction.channel.isDMBased()
-        ) {
-          await (interaction.channel as TextChannel | NewsChannel).send(
-            t(lang, "level.up", { user: interaction.user.id, level: award.level })
-          );
+        if (award?.leveledUp) {
+          await LevelRoleService.syncMemberRoles(interaction.guild, interaction.user.id, award.level);
+          if (
+            interaction.channel &&
+            typeof (interaction.channel as { send?: unknown }).send === "function" &&
+            !interaction.channel.isDMBased()
+          ) {
+            await (interaction.channel as TextChannel | NewsChannel).send(
+              t(lang, "level.up", { user: interaction.user.id, level: award.level })
+            );
+          }
         }
       }
     } catch (error) {
